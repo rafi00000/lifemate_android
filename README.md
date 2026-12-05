@@ -39,7 +39,7 @@ Copy the generated `backups/lifemate-backup-YYYY-MM-DD.json` file to your Androi
 No backend deployment or `.env` API URL is needed:
 
 ```bash
-npm run build:apk
+npm run apk
 ```
 
 ## Scripts (run from the project root)
@@ -52,4 +52,4 @@ npm run build:apk
 | `npm run export:backup` | Export read-only MongoDB backup JSON for migration |
 | `npm test` | Run all mobile unit + real SQLite integration tests |
 | `npm run check` | Typecheck (server + mobile), ESLint, and full test suite |
-| `npm run build:apk` | Build the standalone offline Android APK with EAS |
+| `npm run apk` | Build the standalone offline Android APK with EAS |

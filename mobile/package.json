@@ -18,7 +18,8 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "apk": "node -e \"require('child_process').execSync('npx --yes eas-cli@latest build -p android --profile preview', {stdio:'inherit', env:{...process.env, EAS_NO_VCS:'1'}})\""
   },
   "dependencies": {
     "@expo-google-fonts/fraunces": "^0.4.1",

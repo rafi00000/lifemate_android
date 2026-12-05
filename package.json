@@ -14,12 +14,10 @@
     "export:backup": "npm --prefix server run export:backup",
     "test": "npm --prefix mobile test",
     "check": "npm --prefix server run typecheck && npm --prefix mobile run typecheck && npm --prefix mobile run lint && npm --prefix mobile test",
-    "build:apk": "cd mobile && npx eas-cli@latest build -p android --profile preview"
+    "apk": "npm --prefix mobile run apk",
+    "build:apk": "npm run apk"
   },
   "devDependencies": {
     "concurrently": "^10.0.6"
-  },
-  "dependencies": {
-    "expo": "^58.1.1"
   }
 }
