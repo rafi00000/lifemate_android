@@ -16,6 +16,7 @@ mobile/web-build/
 
 # Local data
 server/.data/
+backups/
 
 # Expo / React Native (generated)
 mobile/.expo/

@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "8e3308d6-884b-4a76-919a-cb4aa60ebb67"
+      }
+    },
+    "owner": "rafi_007_007",
+    "android": {
+      "package": "com.rafi_007_007.lifemate"
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -10,7 +11,7 @@ import { Text } from '@/components/ui/text';
 import { CORE_FEATURES, type CoreFeature } from '@/features/onboarding/content';
 import { FeaturePreview } from '@/features/onboarding/feature-preview';
 import { useSpotlight } from '@/features/onboarding/spotlight-store';
-import { useAuth } from '@/store/auth';
+import { useProfile } from '@/store/auth';
 import { usePreferences } from '@/store/preferences';
 import { enterCard, makeStyles, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
@@ -28,7 +29,7 @@ const STEPS: Step[] = [{ kind: 'intro' }, ...CORE_FEATURES.map((feature) => ({ k
 export default function WelcomeTourScreen() {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  const firstName = useAuth((s) => s.user?.name.split(' ')[0]) ?? 'there';
+  const firstName = useProfile((s) => s.profile?.name.split(' ')[0]) ?? 'there';
   const setPending = usePreferences((s) => s.setWelcomeTourPending);
   const startSpotlight = useSpotlight((s) => s.start);
   const [index, setIndex] = useState(0);
@@ -47,8 +48,8 @@ export default function WelcomeTourScreen() {
   };
 
   const showMeAround = () => {
-    goBack();
-    // Let the tabs settle back into view before highlighting them.
+    // Navigate directly to tabs (even when opened from Settings or Guide) so SpotlightTour is visible.
+    router.navigate('/');
     setTimeout(startSpotlight, 350);
   };
 
@@ -73,7 +74,7 @@ export default function WelcomeTourScreen() {
         : {
             overline: 'Ready',
             title: 'You’re all set',
-            body: 'Your data is saved securely in the cloud and stays in sync on any phone you sign in on.',
+            body: 'Your data stays privately on this device and works completely offline. Export a backup anytime from Settings.',
             tips: ['Start with one task or today’s spending', 'Set a monthly budget to see what’s left', 'Help & guide lives in Settings'],
           };
 

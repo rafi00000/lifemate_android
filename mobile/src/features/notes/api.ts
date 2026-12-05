@@ -1,19 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/services/api/client';
+import * as notesRepo from '@/db/repositories/notes';
 import { qk } from '@/services/query-client';
 import type { Note, NoteInput } from '@/types/api';
 
-export function useNotes() {
-  return useQuery({ queryKey: qk.notes, queryFn: () => api.get<Note[]>('/notes') });
+export function useNotes(search?: string) {
+  return useQuery({
+    queryKey: qk.notes(search?.trim() ?? ''),
+    queryFn: () => notesRepo.listNotes(search),
+  });
 }
 
 export function useNote(id: string | undefined) {
   const qc = useQueryClient();
   return useQuery({
-    queryKey: [...qk.notes, id],
+    queryKey: qk.note(id ?? 'new'),
     enabled: !!id,
-    queryFn: () => api.get<Note>(`/notes/${id}`),
-    initialData: () => qc.getQueryData<Note[]>(qk.notes)?.find((n) => n.id === id),
+    queryFn: () => notesRepo.getNote(id!),
+    placeholderData: () => qc.getQueryData<Note[]>(qk.notes())?.find((n) => n.id === id),
   });
 }
 
@@ -21,15 +24,25 @@ export function useSaveNote() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: Partial<NoteInput> }) =>
-      id ? api.patch<Note>(`/notes/${id}`, input) : api.post<Note>('/notes', input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.notes }),
+      id
+        ? notesRepo.updateNote(id, input)
+        : notesRepo.createNote({
+            title: input.title ?? '',
+            body: input.body ?? '',
+            checklist: input.checklist ?? [],
+            pinned: input.pinned ?? false,
+          }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.notesAll }),
   });
 }
 
 export function useDeleteNote() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.delete(`/notes/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.notes }),
+    mutationFn: (id: string) => notesRepo.deleteNote(id),
+    onSuccess: (_d, id) => {
+      qc.removeQueries({ queryKey: qk.note(id) });
+      return qc.invalidateQueries({ queryKey: qk.notesAll });
+    },
   });
 }

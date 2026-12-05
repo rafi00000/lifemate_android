@@ -96,6 +96,7 @@ export interface MonthSummary {
   month: string;
   total: Money;
   count: number;
+  previousMonthTotal?: Money;
   byCategory: { category: ExpenseCategory; total: Money; count: number }[];
   daily: { date: DateString; total: Money }[];
   budget: {
@@ -115,7 +116,7 @@ export interface Bill {
   dueDate: DateString;
   recurrence: BillRecurrence;
   anchorDay: number;
-  reminderDaysBefore: number;
+  reminderDaysBefore: number | null;
   notes: string;
   isPaid: boolean;
   lastPayment: { dueDate: DateString; paidOn: DateString; expense: Id | null } | null;
@@ -125,18 +126,9 @@ export interface Bill {
 
 export type BillInput = Pick<Bill, 'name' | 'amount' | 'category' | 'dueDate' | 'recurrence' | 'reminderDaysBefore' | 'notes'>;
 
-export interface Person {
-  id: Id;
-  name: string;
-  email: string;
-}
-
 export interface GroceryListSummary {
   id: Id;
   name: string;
-  isOwner: boolean;
-  owner: Person;
-  members: Person[];
   totalItems: number;
   pendingItems: number;
   updatedAt: string;

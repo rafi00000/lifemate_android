@@ -40,10 +40,11 @@ export function formatMoney(minor: number, opts: FormatOptions = {}): string {
 
 /** Compact form for chart axes and tight spaces: ৳950, ৳12.5k, ৳1.2L. */
 export function formatMoneyCompact(minor: number): string {
-  const taka = Math.abs(minor) / 100;
-  const sign = minor < 0 ? '−' : '';
-  if (taka >= 100_000) return `${sign}${CURRENCY_SYMBOL}${trimZero((taka / 100_000).toFixed(1))}L`;
-  if (taka >= 1_000) return `${sign}${CURRENCY_SYMBOL}${trimZero((taka / 1_000).toFixed(1))}k`;
+  const safe = Number.isFinite(minor) ? minor : 0;
+  const taka = Math.abs(safe) / 100;
+  const sign = safe < 0 ? '−' : '';
+  if (taka >= 99_950) return `${sign}${CURRENCY_SYMBOL}${trimZero((taka / 100_000).toFixed(1))}L`;
+  if (taka >= 999.5) return `${sign}${CURRENCY_SYMBOL}${trimZero((taka / 1_000).toFixed(1))}k`;
   return `${sign}${CURRENCY_SYMBOL}${Math.round(taka)}`;
 }
 
@@ -59,7 +60,7 @@ export function parseMoneyInput(input: string): number | null {
   if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return null;
   const [whole, frac = ''] = cleaned.split('.') as [string, string?];
   const minor = Number(whole) * 100 + Number((frac + '00').slice(0, 2));
-  if (!Number.isSafeInteger(minor) || minor <= 0) return null;
+  if (!Number.isSafeInteger(minor) || minor <= 0 || minor > 100_000_000_000) return null;
   return minor;
 }
 

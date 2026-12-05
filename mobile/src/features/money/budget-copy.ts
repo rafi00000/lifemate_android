@@ -20,6 +20,11 @@ export function alertMessage(alert: BudgetAlert): string {
   return `${percentOf(status.spent, status.limit)}% of your ${scopeLabel(alert.scope)} used · ${formatMoney(status.remaining)} left.`;
 }
 
+export function alertToast(alerts: BudgetAlert[]): string | null {
+  const worst = alerts.find((a) => a.state === 'over') ?? alerts[0];
+  return worst ? alertMessage(worst) : null;
+}
+
 export function budgetHeadline(status: BudgetStatus, daysLeft: number): string {
   if (status.state === 'over') return `Over budget by ${formatMoney(-status.remaining)}`;
   const perDay = daysLeft > 0 ? Math.floor(status.remaining / daysLeft) : status.remaining;

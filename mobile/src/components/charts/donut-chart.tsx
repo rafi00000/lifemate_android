@@ -34,8 +34,8 @@ export function DonutChart({ segments, size = 168, stroke = 18, children, access
 
   const signature = segments.map((s) => `${s.key}:${s.value}`).join('|');
   useEffect(() => {
-    progress.value = 0;
-    progress.value = withTiming(1, { duration: duration.progress + 200, easing: easing.inOut });
+    progress.set(0);
+    progress.set(withTiming(1, { duration: duration.progress + 200, easing: easing.inOut }));
   }, [signature, progress]);
 
   // Each arc starts where the previous ones end (cumulative share of the ring).
@@ -75,10 +75,11 @@ interface ArcProps {
 
 function Arc({ cx, r, stroke, color, length, start, circumference, progress }: ArcProps) {
   const animatedProps = useAnimatedProps(() => {
-    const visible = length * progress.value;
+    const p = progress.get();
+    const visible = length * p;
     return {
       strokeDasharray: [visible, circumference],
-      strokeDashoffset: -start * progress.value,
+      strokeDashoffset: -start * p,
     };
   });
   return (

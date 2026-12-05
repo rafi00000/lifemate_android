@@ -34,7 +34,7 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
   const borderStyle = useAnimatedStyle(() => ({
     borderColor: error
       ? t.colors.danger
-      : interpolateColor(progress.value, [0, 1], [t.colors.surfaceMuted, t.colors.primary]),
+      : interpolateColor(progress.get(), [0, 1], [t.colors.surfaceMuted, t.colors.primary]),
   }));
 
   return (
@@ -44,7 +44,14 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
           {label}
         </Text>
       ) : null}
-      <Animated.View style={[styles.field, multiline && styles.multiline, !editable && styles.disabled, borderStyle]}>
+      <Animated.View
+        style={[
+          styles.field,
+          !secureToggle && !trailing && styles.fieldPlainRight,
+          multiline && styles.multiline,
+          !editable && styles.disabled,
+          borderStyle,
+        ]}>
         {icon ? <Icon name={icon} size={18} tone="textTertiary" /> : null}
         <TextInput
           ref={ref}
@@ -106,6 +113,7 @@ const useStyles = makeStyles((t) => ({
     backgroundColor: t.colors.surfaceMuted,
     borderWidth: 1.5,
   },
+  fieldPlainRight: { paddingRight: t.space.lg },
   multiline: { alignItems: 'flex-start', paddingTop: t.space.sm, paddingRight: t.space.lg },
   disabled: { opacity: 0.6 },
   input: {

@@ -28,6 +28,7 @@ export function Chip({ label, selected = false, onPress, icon, accent, style, te
         onPress?.();
       }}
       pressedScale={0.94}
+      hitSlop={6}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}

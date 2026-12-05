@@ -1,18 +1,24 @@
 import { useEffect } from 'react';
 import { useBills } from '@/features/bills/api';
 import { useOpenTasks } from '@/features/tasks/api';
-import { syncReminders } from '@/services/notifications/reminders';
+import { reminderAvailability, syncReminders } from '@/services/notifications/reminders';
+import { useProfile } from '@/store/auth';
+
+const canSchedule = reminderAvailability === 'available';
 
 /**
- * Keeps device reminders in step with synced data. Whenever the open tasks
- * or unpaid bills change (an edit here, a refetch after another device made
- * changes, an app resume), the scheduled notifications are reconciled.
+ * Reconciles on-device scheduled reminders whenever local open tasks, unpaid bills,
+ * or default reminder time change. Disabled on Web and Expo Go to avoid wasted queries.
  */
 export function useReminderSync() {
+  const defaultTime = useProfile((s) => s.profile?.defaultReminderTime ?? '09:00');
   const tasks = useOpenTasks();
-  const bills = useBills('unpaid');
+  const bills = useBills('unpaid', canSchedule);
 
   useEffect(() => {
-    if (tasks.data && bills.data) void syncReminders(tasks.data, bills.data);
-  }, [tasks.data, bills.data]);
+    if (!canSchedule) return;
+    if (tasks.data && bills.data) {
+      void syncReminders(tasks.data, bills.data, defaultTime);
+    }
+  }, [tasks.data, bills.data, defaultTime]);
 }

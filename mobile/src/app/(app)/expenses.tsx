@@ -1,40 +1,109 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, SectionList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SkeletonList } from '@/components/feedback/skeleton';
 import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { StackHeader } from '@/components/layout/headers';
+import { ChipGroup } from '@/components/ui/chip';
+import { IconButton } from '@/components/ui/icon-button';
 import { Text } from '@/components/ui/text';
+import { TextField } from '@/components/ui/text-field';
+import { categoryOptions } from '@/constants/categories';
+import { AddExpenseSheet } from '@/features/money/add-expense-sheet';
 import { useMonthExpenses } from '@/features/money/api';
 import { ExpenseRow } from '@/features/money/expense-row';
 import { groupByDay } from '@/features/money/group-by-day';
+import { MonthSwitcher } from '@/features/money/month-switcher';
+import { useToday } from '@/hooks/use-today';
 import { errorMessage } from '@/services/api/errors';
 import { makeStyles, useTheme } from '@/theme';
-import { formatMonth, formatShortDate, monthKey, todayString } from '@/utils/date';
+import type { Expense, ExpenseCategory } from '@/types/api';
+import { daysInMonth, formatMonth, formatShortDate, monthKey, parseParts } from '@/utils/date';
 import { formatMoney } from '@/utils/money';
 
-/** Every expense in a month, grouped by day, loading more as you scroll. */
+type CatFilter = 'all' | ExpenseCategory;
+
+/** Full searchable, category-filterable monthly expense history. */
 export default function ExpensesScreen() {
   const t = useTheme();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  const { month = monthKey(todayString()) } = useLocalSearchParams<{ month?: string }>();
-  const q = useMonthExpenses(month);
+  const today = useToday();
+  const currentMonth = monthKey(today);
+  const { month: initialMonth } = useLocalSearchParams<{ month?: string }>();
+  const [month, setMonth] = useState(initialMonth ?? currentMonth);
+  const [category, setCategory] = useState<CatFilter>('all');
+  const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState(false);
 
-  const sections = useMemo(
-    () => groupByDay(q.data?.pages.flatMap((p) => p.data) ?? []).map((g) => ({ ...g, data: g.items })),
-    [q.data],
+  const filters = useMemo(
+    () => ({
+      category: category === 'all' ? undefined : category,
+      search: search.trim() || undefined,
+    }),
+    [category, search],
+  );
+  const q = useMonthExpenses(month, filters);
+
+  const allItems = useMemo(() => q.data?.pages.flatMap((p) => p.data) ?? [], [q.data]);
+  const sections = useMemo(() => groupByDay(allItems).map((g) => ({ ...g, data: g.items })), [allItems]);
+  const filteredTotal = useMemo(() => allItems.reduce((sum, e) => sum + e.amount, 0), [allItems]);
+
+  const openExpense = useCallback(
+    (e: Expense) => router.push({ pathname: '/expense-editor', params: { id: e.id, month } }),
+    [month],
+  );
+
+  const defaultExpenseDate = useMemo(() => {
+    if (month === currentMonth) return today;
+    const { y, m } = parseParts(`${month}-01`);
+    return `${month}-${String(daysInMonth(y, m)).padStart(2, '0')}`;
+  }, [month, currentMonth, today]);
+
+  const filterChips = useMemo(
+    () => [{ value: 'all' as const, label: 'All' }, ...categoryOptions],
+    [],
   );
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <StackHeader title={formatMonth(month)} />
+      <StackHeader
+        title="Expenses"
+        right={<IconButton icon="plus" label="Add expense" onPress={() => setAdding(true)} />}
+      />
+      <View style={styles.controls}>
+        <MonthSwitcher month={month} onChange={setMonth} maxMonth={currentMonth} />
+        <TextField
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search expense notes…"
+          icon="search"
+          returnKeyType="search"
+          accessibilityLabel="Search expenses"
+        />
+        <ChipGroup<CatFilter>
+          scroll
+          accessibilityLabel="Filter by category"
+          value={category}
+          onChange={setCategory}
+          options={filterChips}
+        />
+        {allItems.length > 0 ? (
+          <View style={styles.totalBar}>
+            <Text variant="label" tone="textSecondary">
+              {allItems.length} item{allItems.length === 1 ? '' : 's'} shown
+            </Text>
+            <Text variant="amountSmall">{formatMoney(filteredTotal)}</Text>
+          </View>
+        ) : null}
+      </View>
+
       {q.isPending ? (
         <View style={styles.pad}>
-          <SkeletonList count={8} />
+          <SkeletonList count={6} />
         </View>
-      ) : q.isError ? (
+      ) : q.isError && !q.data ? (
         <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />
       ) : (
         <SectionList
@@ -60,21 +129,32 @@ export default function ExpensesScreen() {
           )}
           renderItem={({ item }) => (
             <View style={styles.item}>
-              <ExpenseRow expense={item} onPress={(e) => router.push({ pathname: '/expense-editor', params: { id: e.id, month } })} />
+              <ExpenseRow expense={item} onPress={openExpense} />
             </View>
           )}
-          ListEmptyComponent={<EmptyState icon="credit-card" title="No expenses this month" />}
+          ListEmptyComponent={
+            <EmptyState
+              icon={search || category !== 'all' ? 'search' : 'credit-card'}
+              title={search || category !== 'all' ? 'No matching expenses' : `No expenses in ${formatMonth(month)}`}
+              message={search || category !== 'all' ? 'Try clearing your search or category filter.' : 'Tap + above to log an expense for this month.'}
+              actionLabel={search || category !== 'all' ? undefined : 'Add expense'}
+              onAction={search || category !== 'all' ? undefined : () => setAdding(true)}
+            />
+          }
           ListFooterComponent={q.isFetchingNextPage ? <ActivityIndicator color={t.colors.primary} style={styles.footer} /> : null}
         />
       )}
+      <AddExpenseSheet visible={adding} onClose={() => setAdding(false)} defaultDate={defaultExpenseDate} />
     </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.colors.background },
+  controls: { paddingHorizontal: t.gutter, gap: t.space.sm, paddingBottom: t.space.sm },
+  totalBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: t.space.xs, paddingTop: t.space.xs },
   pad: { paddingHorizontal: t.gutter },
-  header: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: t.space.xl, paddingBottom: t.space.xs, paddingHorizontal: t.space.xs },
+  header: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: t.space.lg, paddingBottom: t.space.xs, paddingHorizontal: t.space.xs },
   item: { backgroundColor: t.colors.surface, paddingHorizontal: t.space.lg, borderRadius: t.radius.md, marginTop: t.space.xs },
   footer: { paddingVertical: t.space.xl },
 }));

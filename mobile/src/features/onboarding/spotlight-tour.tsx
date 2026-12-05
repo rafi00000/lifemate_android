@@ -1,10 +1,10 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, BackHandler, View, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, BackHandler, Pressable, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
+import { IconBadge } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
 import { duration, makeStyles, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
@@ -83,7 +83,8 @@ export function SpotlightTour() {
     <View ref={rootRef} style={styles.root} onLayout={onLayout} accessibilityViewIsModal>
       {frame && hole ? (
         <>
-          <Svg width={frame.width} height={frame.height} style={styles.abs}>
+          <Pressable style={styles.backdropCapture} onPress={() => {}} accessibilityElementsHidden />
+          <Svg width={frame.width} height={frame.height} style={styles.abs} pointerEvents="none">
             <Path d={holePath(frame.width, frame.height, hole)} fill={t.colors.overlay} fillRule="evenodd" />
           </Svg>
           <Animated.View
@@ -98,9 +99,7 @@ export function SpotlightTour() {
             style={[styles.tooltip, { left: tooltipLeft, width: tooltipWidth, bottom: frame.height - hole.y + 18 }]}>
             <View style={[styles.arrow, { left: holeCenter - tooltipLeft - 8 }]} />
             <View style={styles.tipHeader}>
-              <View style={styles.tipIcon}>
-                <Icon name={feature.icon} size={18} tone="primaryStrong" />
-              </View>
+              <IconBadge icon={feature.icon} />
               <View style={styles.flex}>
                 <Text variant="overline" tone="primary">
                   {step + 1} of {CORE_FEATURES.length} · {feature.tab}
@@ -138,6 +137,7 @@ export function SpotlightTour() {
 const useStyles = makeStyles((t) => ({
   flex: { flex: 1 },
   root: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 50 },
+  backdropCapture: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   abs: { position: 'absolute', top: 0, left: 0 },
   ring: { position: 'absolute', borderRadius: RADIUS + 2, borderWidth: 2, borderColor: t.colors.primary },
   tooltip: {
@@ -157,7 +157,6 @@ const useStyles = makeStyles((t) => ({
     transform: [{ rotate: '45deg' }],
   },
   tipHeader: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  tipIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: t.colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   actionsRight: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
 }));

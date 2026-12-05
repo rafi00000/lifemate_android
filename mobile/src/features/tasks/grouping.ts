@@ -41,7 +41,8 @@ export function isOverdue(task: Task, today: string): boolean {
  */
 export function groupTasks(tasks: Task[], today: string, filter: TaskFilter): TaskSection[] {
   const sorted = [...tasks].sort(compareTasks);
-  const overdue = sorted.filter((t) => isOverdue(t, today));
+  // Keep optimistically completed overdue tasks visible during the 650ms tick animation.
+  const overdue = sorted.filter((t) => !!t.dueDate && t.dueDate < today);
   const dueToday = sorted.filter((t) => t.dueDate === today);
   const future = sorted.filter((t) => t.dueDate && t.dueDate > today);
   const someday = sorted.filter((t) => !t.dueDate);

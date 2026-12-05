@@ -1,19 +1,16 @@
 import { focusManager, QueryClient } from '@tanstack/react-query';
 import { AppState, Platform } from 'react-native';
-import { ApiError } from './api/errors';
 
 /**
- * Server state lives in TanStack Query; the API is the source of truth.
- * Data is refetched when the app returns to the foreground, which is how
- * edits made on another device appear here (proposal: cloud sync).
+ * Local SQLite is the single source of truth; TanStack Query provides instant
+ * reactivity, optimistic UI, and clean cross-screen invalidation.
  */
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 30_000,
+      staleTime: 0,
       gcTime: 10 * 60_000,
-      retry: (count, err) => err instanceof ApiError && err.isRetryable && count < 2,
-      retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 6000),
+      retry: false,
     },
     mutations: { retry: false },
   },
@@ -29,19 +26,25 @@ if (Platform.OS !== 'web') {
 export const qk = {
   dashboard: (today: string) => ['dashboard', today] as const,
   dashboardAll: ['dashboard'] as const,
-  tasks: (status: 'open' | 'completed') => ['tasks', status] as const,
+  tasks: (status: 'open' | 'completed', filterKey = '') =>
+    filterKey ? (['tasks', status, filterKey] as const) : (['tasks', status] as const),
   tasksAll: ['tasks'] as const,
   task: (id: string) => ['tasks', 'detail', id] as const,
-  expenses: (month: string) => ['expenses', month] as const,
+  expenses: (month: string, filterKey = '') =>
+    filterKey ? (['expenses', month, filterKey] as const) : (['expenses', month] as const),
   expensesAll: ['expenses'] as const,
+  expense: (id: string) => ['expenses', 'detail', id] as const,
   summary: (month: string) => ['summary', month] as const,
   summaryAll: ['summary'] as const,
   budget: (month: string) => ['budget', month] as const,
   budgetAll: ['budget'] as const,
   bills: (status: 'unpaid' | 'paid') => ['bills', status] as const,
   billsAll: ['bills'] as const,
+  bill: (id: string) => ['bills', 'detail', id] as const,
+  billPayments: (id: string) => ['bills', 'payments', id] as const,
   groceryLists: ['grocery-lists'] as const,
   groceryList: (id: string) => ['grocery-lists', id] as const,
-  notes: ['notes'] as const,
-  me: ['me'] as const,
+  notes: (search = '') => (search ? (['notes', 'search', search] as const) : (['notes'] as const)),
+  notesAll: ['notes'] as const,
+  note: (id: string) => ['notes', 'detail', id] as const,
 };

@@ -104,4 +104,18 @@ describe('reminder planning', () => {
     expect(cancel).toEqual(['task:gone:2026-10-01:0:x']);
     expect(schedule.map((s) => s.id)).toEqual(plan.slice(1).map((p) => p.id));
   });
+
+  it('still schedules future occurrences for overdue recurring tasks', () => {
+    // Daily task overdue by 20 days -> must still plan 7 upcoming occurrences starting today 17:00
+    const overdueDaily = task({ dueDate: '2026-09-20', recurrence: 'daily', dueTime: '17:00', reminderMinutesBefore: 0 });
+    const plan = planReminders([overdueDaily], [], NOW);
+    expect(plan).toHaveLength(7);
+    expect(at(plan[0]!)).toEqual([10, 11, 17, 0]);
+  });
+
+  it('skips bills when reminders are turned off (null) and respects custom morning time', () => {
+    expect(planReminders([], [bill({ reminderDaysBefore: null })], NOW)).toEqual([]);
+    const custom = planReminders([], [bill({})], NOW, '08:15');
+    expect(at(custom[0]!)).toEqual([10, 12, 8, 15]);
+  });
 });

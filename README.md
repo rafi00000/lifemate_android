@@ -1,17 +1,15 @@
-# LifeMate
+# LifeMate (Local-First)
 
-An integrated daily-life companion for Android: tasks and reminders, expenses and budgets (in taka), bills and subscriptions, grocery lists (shareable), and quick notes, all on one calm dashboard.
-
-BUBT CSE project (intake 47/3).
+An integrated, **100% offline, local-first** daily-life companion for Android: tasks and local reminders, expenses and budgets (in taka), recurring bills with variable payment amounts & history, grocery checklists with offline sharing, and searchable quick notes—all backed by an embedded **SQLite** database right on your phone.
 
 | | |
 |---|---|
-| Mobile (`mobile/`) | React Native 0.86 · Expo SDK 57 · Expo Router · TypeScript · TanStack Query · Zustand · Axios · Reanimated · Expo Notifications |
-| API (`server/`) | Node.js · Express 5 · TypeScript · zod · JWT + bcrypt |
-| Database | MongoDB Atlas · Mongoose |
-| API testing | `postman/LifeMate.postman_collection.json` |
+| Mobile (`mobile/`) | React Native 0.86 · Expo SDK 57 · Expo Router · TypeScript · TanStack Query · Zustand · Reanimated 4 · Expo Notifications |
+| Database | Embedded on-device **SQLite** (`expo-sqlite`, WAL mode, `PRAGMA foreign_keys = ON`, ACID transactions) |
+| Privacy & Backups | Zero cloud servers required · Optional Biometric/PIN App Lock · JSON + `.db` (`VACUUM INTO`) backup/restore · CSV expense export |
+| Legacy Migration (`server/`) | Retained read-only for exporting existing MongoDB Atlas / local data (`npm run export:backup`) |
 
-## 1. Run locally (development)
+## 1. Run locally (no server or database setup required)
 
 Requires Node.js 20+. From the project root:
 
@@ -20,69 +18,38 @@ npm install
 npm run dev
 ```
 
-`npm install` installs the root, `server` and `mobile` packages. `npm run dev` starts the API (with a built-in local database and demo account) and the Expo app in one terminal.
+Install **Expo Go** from the Play Store, connect your phone to the same Wi-Fi, and scan the QR code. Everything runs locally on your phone with zero cloud accounts or backend servers.
 
-Install **Expo Go** from the Play Store, connect the phone to the same Wi-Fi as the PC, and scan the QR code. Expo's keys (`r` reload, `w` web) work in the same terminal; `Ctrl + C` stops both. The app finds the API on the PC automatically. If it can't connect, allow Node.js through Windows Firewall on private networks.
+## 2. Migrate existing MongoDB data (optional)
 
-Demo login: `demo@lifemate.app` / `LifeMate2026`.
+If you have existing data in MongoDB Atlas (or `server/.data/db`), export a verified, checksummed backup JSON without modifying or deleting your MongoDB data:
 
-## 2. Deploy the API (needed for the APK)
+```bash
+# From MongoDB Atlas (using server/.env MONGODB_URI):
+npm run export:backup -- --email your@email.com
 
-An installed APK can't reach `localhost`, so the API must be online over HTTPS.
+# Or from local server/.data/db:
+npm run export:backup -- --local --email demo@lifemate.app
+```
 
-**MongoDB Atlas:** create a free M0 cluster, add a database user, allow access from `0.0.0.0/0` (Network Access), and copy the connection string. Add the database name: `...mongodb.net/lifemate?retryWrites=true&w=majority`.
+Copy the generated `backups/lifemate-backup-YYYY-MM-DD.json` file to your Android phone and open **Settings → Data & Backup → Restore from backup**. LifeMate verifies the SHA-256 checksum, previews exact record counts, and restores atomically inside a SQLite transaction.
 
-**Render (free web service):** push this repository to GitHub, then create a Web Service with:
+## 3. Build the standalone Android APK
 
-| Setting | Value |
-|---|---|
-| Root directory | `server` |
-| Build command | `npm install --include=dev && npm run build` |
-| Start command | `npm start` |
-| Environment | `NODE_ENV=production`, `MONGODB_URI=<Atlas string>`, `JWT_ACCESS_SECRET=<48+ random chars>`, `TRUST_PROXY=1` |
+No backend deployment or `.env` API URL is needed:
 
-Generate a secret with `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`. Check `https://<your-service>.onrender.com/health` returns `{"status":"ok"}`.
-
-Optional demo data on Atlas: put `MONGODB_URI` and `JWT_ACCESS_SECRET` in `server/.env`, then run `npm --prefix server run seed`.
-
-The free tier sleeps after 15 idle minutes; open `/health` once before a demo to wake it.
-
-## 3. Build the APK (Expo EAS, no Android Studio needed)
-
-Run these inside `mobile/`.
-
-1. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_URL=https://<your-service>.onrender.com/api/v1`.
-2. Commit the code (EAS builds from git):
-   ```bash
-   git add .
-   git commit -m "LifeMate"
-   ```
-3. Log in and link the project (answer **yes** to creating the EAS project):
-   ```bash
-   npx eas-cli@latest login
-   npx eas-cli@latest init
-   ```
-4. Upload the variables from `.env` to the EAS `preview` environment. `.env` is git-ignored, so cloud builds can't read it directly:
-   ```bash
-   npx eas-cli@latest env:push preview --path .env
-   ```
-5. Build from the project root (answer **yes** to generating an Android keystore):
-   ```bash
-   npm run build:apk
-   ```
-6. After about 10–20 minutes, EAS shows a download link and QR code for the `.apk`. Open it on the phone and allow "Install unknown apps".
-
-If the API URL changes, edit `.env`, repeat step 4 with `--force`, and build again.
+```bash
+npm run build:apk
+```
 
 ## Scripts (run from the project root)
 
 | Command | What it does |
 |---|---|
-| `npm install` | Install everything (root, server, mobile) |
-| `npm run dev` | API with local demo database + Expo app (phone via Expo Go) |
-| `npm run dev:web` | Same, but opens the app in the browser |
-| `npm run dev:atlas` | API using `MONGODB_URI` from `server/.env` + Expo app |
-| `npm run seed` | Add demo data to the database in `server/.env` |
-| `npm test` | Server and mobile tests |
-| `npm run check` | Typecheck, lint and all tests |
-| `npm run build:apk` | Build the Android APK with EAS (see step 3) |
+| `npm install` | Install mobile dependencies |
+| `npm run dev` | Start Expo dev server (phone via Expo Go) |
+| `npm run dev:android` | Launch directly on Android emulator/device |
+| `npm run export:backup` | Export read-only MongoDB backup JSON for migration |
+| `npm test` | Run all mobile unit + real SQLite integration tests |
+| `npm run check` | Typecheck (server + mobile), ESLint, and full test suite |
+| `npm run build:apk` | Build the standalone offline Android APK with EAS |

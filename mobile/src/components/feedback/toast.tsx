@@ -23,6 +23,8 @@ interface ToastState extends ToastOptions {
 interface ToastApi {
   show: (options: ToastOptions) => void;
   success: (message: string, action?: ToastOptions['action']) => void;
+  info: (message: string) => void;
+  warning: (message: string) => void;
   error: (message: string) => void;
 }
 
@@ -72,6 +74,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     () => ({
       show,
       success: (message, action) => show({ message, tone: 'success', action }),
+      info: (message) => show({ message, tone: 'neutral' }),
+      warning: (message) => show({ message, tone: 'warning', durationMs: 5000 }),
       error: (message) => show({ message, tone: 'danger', durationMs: 4500 }),
     }),
     [show],
@@ -89,8 +93,7 @@ function ToastHost({ toast, onDismiss }: { toast: ToastState | null; onDismiss: 
   const t = useTheme();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  if (!toast) return null;
-  const tone = toast.tone ?? 'neutral';
+  const tone = toast?.tone ?? 'neutral';
   const iconColor = {
     neutral: t.colors.secondary,
     success: t.colors.success,
@@ -99,34 +102,35 @@ function ToastHost({ toast, onDismiss }: { toast: ToastState | null; onDismiss: 
   }[tone];
 
   return (
-    // Sits above the floating action button (tab bar + 20 + 56dp FAB), so a
-    // toast never blocks the next "add" tap.
-    <View pointerEvents="box-none" style={[styles.host, { bottom: insets.bottom + TAB_BAR_HEIGHT + 20 + 56 + t.space.md }]}>
-      <Animated.View
-        key={toast.id}
-        entering={SlideInDown.duration(duration.base).easing(easing.standard)}
-        exiting={FadeOutDown.duration(duration.fast)}
-        style={styles.toast}
-        accessibilityLiveRegion="polite">
-        <Icon name={ICONS[tone]} size={18} color={iconColor} />
-        <Text variant="callout" color={t.scheme === 'light' ? '#F2F6F4' : t.colors.text} style={styles.message} numberOfLines={2}>
-          {toast.message}
-        </Text>
-        {toast.action ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={toast.action.label}
-            hitSlop={12}
-            onPress={() => {
-              toast.action?.onPress();
-              onDismiss();
-            }}>
-            <Text variant="button" color={t.scheme === 'light' ? '#BFE0D4' : t.colors.primary}>
-              {toast.action.label}
-            </Text>
-          </Pressable>
-        ) : null}
-      </Animated.View>
+    // Keep the outer host mounted so Reanimated's `exiting` FadeOutDown actually plays.
+    <View pointerEvents="box-none" style={[styles.host, { bottom: insets.bottom + TAB_BAR_HEIGHT + 24 }]}>
+      {toast ? (
+        <Animated.View
+          key={toast.id}
+          entering={SlideInDown.duration(duration.base).easing(easing.standard)}
+          exiting={FadeOutDown.duration(duration.fast)}
+          style={styles.toast}
+          accessibilityLiveRegion="polite">
+          <Icon name={ICONS[tone]} size={18} color={iconColor} />
+          <Text variant="callout" color={t.scheme === 'light' ? '#F2F6F4' : t.colors.text} style={styles.message} numberOfLines={2}>
+            {toast.message}
+          </Text>
+          {toast.action ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={toast.action.label}
+              hitSlop={12}
+              onPress={() => {
+                toast.action?.onPress();
+                onDismiss();
+              }}>
+              <Text variant="button" color={t.scheme === 'light' ? '#BFE0D4' : t.colors.primary}>
+                {toast.action.label}
+              </Text>
+            </Pressable>
+          ) : null}
+        </Animated.View>
+      ) : null}
     </View>
   );
 }

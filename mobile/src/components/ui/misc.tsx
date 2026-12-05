@@ -63,18 +63,20 @@ export function Pill({ label, tone = 'neutral', icon, style }: PillProps) {
 }
 
 /** Round tinted icon badge used for categories and list leading icons. */
-export function IconBadge({ icon, color, size = 40 }: { icon: IconName; color: string; size?: number }) {
+export function IconBadge({ icon, color, size = 40 }: { icon: IconName; color?: string; size?: number }) {
+  const t = useTheme();
+  const fg = color ?? t.colors.primary;
   return (
     <View
       style={{
         width: size,
         height: size,
         borderRadius: size * 0.36,
-        backgroundColor: `${color}22`,
+        backgroundColor: color ? `${color}22` : t.colors.primarySoft,
         alignItems: 'center',
         justifyContent: 'center',
       }}>
-      <Icon name={icon} size={Math.round(size * 0.45)} color={color} />
+      <Icon name={icon} size={Math.round(size * 0.45)} color={fg} />
     </View>
   );
 }

@@ -1,23 +1,32 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { api } from '@/services/api/client';
+import * as tasksRepo from '@/db/repositories/tasks';
 import { qk } from '@/services/query-client';
-import type { Dashboard, Paged, Task, TaskInput } from '@/types/api';
+import type { Dashboard, Priority, Task, TaskInput } from '@/types/api';
 import { todayString } from '@/utils/date';
 
-export function useOpenTasks() {
+export function useOpenTasks(filters?: { search?: string; priority?: Priority }) {
+  const key = filters ? `${filters.search ?? ''}|${filters.priority ?? ''}` : '';
   return useQuery({
-    queryKey: qk.tasks('open'),
-    queryFn: async () => (await api.getRaw<Paged<Task>>('/tasks', { params: { status: 'open', limit: 200 } })).data,
+    queryKey: qk.tasks('open', key),
+    queryFn: async () =>
+      (await tasksRepo.listTasks({ status: 'open', limit: 500, search: filters?.search, priority: filters?.priority })).data,
   });
 }
 
-export function useCompletedTasks(enabled: boolean) {
+export function useCompletedTasks(enabled: boolean, filters?: { search?: string; priority?: Priority }) {
+  const key = filters ? `${filters.search ?? ''}|${filters.priority ?? ''}` : '';
   return useInfiniteQuery({
-    queryKey: qk.tasks('completed'),
+    queryKey: qk.tasks('completed', key),
     enabled,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) =>
-      api.getRaw<Paged<Task>>('/tasks', { params: { status: 'completed', limit: 30, cursor: pageParam ?? undefined } }),
+      tasksRepo.listTasks({
+        status: 'completed',
+        limit: 30,
+        cursor: pageParam ?? undefined,
+        search: filters?.search,
+        priority: filters?.priority,
+      }),
     getNextPageParam: (last) => last.nextCursor,
   });
 }
@@ -27,15 +36,13 @@ export function useTask(id: string | undefined) {
   return useQuery({
     queryKey: qk.task(id ?? 'new'),
     enabled: !!id,
-    queryFn: () => api.get<Task>(`/tasks/${id}`),
-    // Open the editor instantly from the list cache, then refresh.
-    initialData: () => qc.getQueryData<Task[]>(qk.tasks('open'))?.find((t) => t.id === id),
+    queryFn: () => tasksRepo.getTask(id!),
+    placeholderData: () => qc.getQueryData<Task[]>(qk.tasks('open'))?.find((t) => t.id === id),
   });
 }
 
-/** Apply a change to a task wherever it is cached (lists, dashboard). */
 function patchTaskCaches(qc: QueryClient, id: string, patch: (t: Task) => Task) {
-  qc.setQueryData<Task[]>(qk.tasks('open'), (list) => list?.map((t) => (t.id === id ? patch(t) : t)));
+  qc.setQueriesData<Task[]>({ queryKey: ['tasks', 'open'] }, (list) => list?.map((t) => (t.id === id ? patch(t) : t)));
   qc.setQueriesData<Dashboard>({ queryKey: qk.dashboardAll }, (d) =>
     d ? { ...d, tasks: { ...d.tasks, items: d.tasks.items.map((t) => (t.id === id ? patch(t) : t)) } } : d,
   );
@@ -47,20 +54,25 @@ const invalidateTasks = (qc: QueryClient) =>
 export function useCreateTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: Partial<TaskInput> & { title: string }) => api.post<Task>('/tasks', input),
-    onSuccess: (task) => {
-      qc.setQueryData<Task[]>(qk.tasks('open'), (list) => (list ? [...list, task] : list));
-      void invalidateTasks(qc);
-    },
+    mutationFn: (input: Partial<TaskInput> & { title: string }) =>
+      tasksRepo.createTask({
+        title: input.title,
+        notes: input.notes ?? '',
+        priority: input.priority ?? 'medium',
+        dueDate: input.dueDate ?? null,
+        dueTime: input.dueTime ?? null,
+        recurrence: input.recurrence ?? 'none',
+        reminderMinutesBefore: input.reminderMinutesBefore ?? null,
+      }),
+    onSuccess: () => invalidateTasks(qc),
   });
 }
 
 export function useUpdateTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: Partial<TaskInput> }) => api.patch<Task>(`/tasks/${id}`, input),
+    mutationFn: ({ id, input }: { id: string; input: Partial<TaskInput> }) => tasksRepo.updateTask(id, input),
     onSuccess: (task) => {
-      patchTaskCaches(qc, task.id, () => task);
       qc.setQueryData(qk.task(task.id), task);
       void invalidateTasks(qc);
     },
@@ -70,44 +82,68 @@ export function useUpdateTask() {
 export function useDeleteTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.delete(`/tasks/${id}`),
+    mutationFn: (id: string) => tasksRepo.deleteTask(id),
     onMutate: async (id) => {
-      await qc.cancelQueries({ queryKey: qk.tasks('open') });
-      const previous = qc.getQueryData<Task[]>(qk.tasks('open'));
-      qc.setQueryData<Task[]>(qk.tasks('open'), (list) => list?.filter((t) => t.id !== id));
+      await Promise.all([qc.cancelQueries({ queryKey: qk.tasksAll }), qc.cancelQueries({ queryKey: qk.dashboardAll })]);
+      const previous = qc.getQueriesData<Task[]>({ queryKey: ['tasks', 'open'] });
+      qc.setQueriesData<Task[]>({ queryKey: ['tasks', 'open'] }, (list) => list?.filter((t) => t.id !== id));
+      qc.setQueriesData<Dashboard>({ queryKey: qk.dashboardAll }, (d) =>
+        d ? { ...d, tasks: { ...d.tasks, items: d.tasks.items.filter((t) => t.id !== id) } } : d,
+      );
       return { previous };
     },
-    onError: (_e, _id, ctx) => qc.setQueryData(qk.tasks('open'), ctx?.previous),
+    onError: (_e, _id, ctx) => {
+      ctx?.previous.forEach(([key, data]) => qc.setQueryData(key, data));
+    },
+    onSuccess: (_d, id) => {
+      qc.removeQueries({ queryKey: qk.task(id) });
+    },
     onSettled: () => invalidateTasks(qc),
   });
 }
 
+let toggleSettleTimer: ReturnType<typeof setTimeout> | null = null;
+
 /**
  * Complete / reopen with an optimistic tick: the checkbox animates at once,
- * and the list settles to the server's answer a moment later (a recurring
- * task reappears on its next date). Errors roll back.
+ * and the list settles cleanly after the completion animation plays.
  */
 export function useToggleTask() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ task, complete }: { task: Task; complete: boolean }) =>
-      complete ? api.post<Task>(`/tasks/${task.id}/complete`, { today: todayString() }) : api.post<Task>(`/tasks/${task.id}/reopen`),
+      complete ? tasksRepo.completeTask(task.id, todayString()) : tasksRepo.reopenTask(task.id),
     onMutate: async ({ task, complete }) => {
-      await qc.cancelQueries({ queryKey: qk.tasksAll });
+      if (toggleSettleTimer) {
+        clearTimeout(toggleSettleTimer);
+        toggleSettleTimer = null;
+      }
+      await Promise.all([qc.cancelQueries({ queryKey: qk.tasksAll }), qc.cancelQueries({ queryKey: qk.dashboardAll })]);
       const snapshot = {
-        open: qc.getQueryData<Task[]>(qk.tasks('open')),
+        open: qc.getQueriesData<Task[]>({ queryKey: ['tasks', 'open'] }),
         dashboards: qc.getQueriesData<Dashboard>({ queryKey: qk.dashboardAll }),
       };
       patchTaskCaches(qc, task.id, (t) => ({ ...t, completed: complete }));
       return snapshot;
     },
     onError: (_e, _v, snapshot) => {
-      qc.setQueryData(qk.tasks('open'), snapshot?.open);
+      snapshot?.open.forEach(([key, data]) => qc.setQueryData(key, data));
       snapshot?.dashboards.forEach(([key, data]) => qc.setQueryData(key, data));
     },
     onSettled: () => {
-      // Let the completion animation play before the row leaves the list.
-      setTimeout(() => void invalidateTasks(qc), 650);
+      if (toggleSettleTimer) clearTimeout(toggleSettleTimer);
+      toggleSettleTimer = setTimeout(() => {
+        toggleSettleTimer = null;
+        void invalidateTasks(qc);
+      }, 650);
     },
+  });
+}
+
+export function useClearCompletedTasks() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => tasksRepo.clearCompletedTasks(),
+    onSuccess: () => invalidateTasks(qc),
   });
 }

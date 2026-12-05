@@ -11,16 +11,16 @@ import { PRIORITY_LABEL } from './task-meta';
 
 interface TaskRowProps {
   task: Task;
+  today?: string;
   onToggle: (task: Task) => void;
   onPress: (task: Task) => void;
   /** Show the date in the meta line (when the section isn't already a day). */
   showDate?: boolean;
 }
 
-export const TaskRow = memo(function TaskRow({ task, onToggle, onPress, showDate = false }: TaskRowProps) {
+export const TaskRow = memo(function TaskRow({ task, today = todayString(), onToggle, onPress, showDate = false }: TaskRowProps) {
   const t = useTheme();
   const styles = useStyles();
-  const today = todayString();
   const overdue = !task.completed && !!task.dueDate && task.dueDate < today;
   const ring = task.priority === 'high' ? t.colors.danger : task.priority === 'medium' ? t.colors.warning : t.colors.borderStrong;
 

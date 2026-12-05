@@ -4,7 +4,7 @@ import { Pressable, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSpotlight } from '@/features/onboarding/spotlight-store';
-import { duration, makeStyles, spring, TAB_BAR_HEIGHT, useTheme } from '@/theme';
+import { duration, fonts, makeStyles, spring, TAB_BAR_HEIGHT, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { Icon, type IconName } from '../ui/icon';
 import { Text } from '../ui/text';
@@ -34,10 +34,10 @@ export function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const x = useSharedValue(0);
 
   useEffect(() => {
-    if (slot > 0) x.value = withSpring(state.index * slot, spring.glide);
+    if (slot > 0) x.set(withSpring(state.index * slot, spring.glide));
   }, [state.index, slot, x]);
 
-  const indicator = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+  const indicator = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
 
   return (
     <View pointerEvents="box-none" style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
@@ -95,9 +95,12 @@ function TabItem({ label, icon, focused, color, onPress, onLongPress }: TabItemP
   const styles = useStyles();
   const lift = useSharedValue(focused ? 1 : 0);
   useEffect(() => {
-    lift.value = withTiming(focused ? 1 : 0, { duration: duration.base });
+    lift.set(withTiming(focused ? 1 : 0, { duration: duration.base }));
   }, [focused, lift]);
-  const iconStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -1.5 * lift.value }, { scale: 1 + 0.06 * lift.value }] }));
+  const iconStyle = useAnimatedStyle(() => {
+    const v = lift.get();
+    return { transform: [{ translateY: -1.5 * v }, { scale: 1 + 0.06 * v }] };
+  });
 
   return (
     <Pressable
@@ -140,5 +143,5 @@ const useStyles = makeStyles((t) => ({
   },
   item: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
   label: { fontSize: 11, lineHeight: 14 },
-  labelActive: { fontFamily: 'Inter_600SemiBold' },
+  labelActive: { fontFamily: fonts.semibold },
 }));

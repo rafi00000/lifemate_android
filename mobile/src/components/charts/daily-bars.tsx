@@ -1,8 +1,8 @@
 import { memo, useEffect } from 'react';
 import { View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, { type SharedValue, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { duration, easing, makeStyles, useTheme } from '@/theme';
-import { daysInMonth, parseParts } from '@/utils/date';
+import { daysInMonth, formatMonth, parseParts } from '@/utils/date';
 import { formatMoney, formatMoneyCompact } from '@/utils/money';
 import { Text } from '../ui/text';
 
@@ -14,9 +14,9 @@ interface DailyBarsProps {
 }
 
 /**
- * Spending per day across the month. Bars grow up in a gentle left-to-right
- * wave; today is highlighted and future days stay as faint stubs so the
- * month's shape is clear at a glance.
+ * Spending per day across the month. Driven by a single shared progress value
+ * (rather than 31 separate shared values/timers) for smooth React Compiler &
+ * Reanimated 4 performance.
  */
 export function DailyBars({ month, daily, today, height = 96 }: DailyBarsProps) {
   const t = useTheme();
@@ -28,11 +28,19 @@ export function DailyBars({ month, daily, today, height = 96 }: DailyBarsProps) 
   const peak = daily.reduce((best, d) => (d.total > (best?.total ?? 0) ? d : best), undefined as (typeof daily)[number] | undefined);
   const todayDay = today.startsWith(month) ? parseParts(today).d : today > month ? days + 1 : 0;
 
+  const progress = useSharedValue(0);
+  useEffect(() => {
+    progress.set(0);
+    progress.set(withTiming(1, { duration: duration.progress, easing: easing.standard }));
+  }, [month, max, daily.length, progress]);
+
   return (
     <View
       accessibilityRole="image"
       accessibilityLabel={
-        peak ? `Daily spending chart. Highest day: ${parseParts(peak.date).d} ${month}, ${formatMoney(peak.total)}.` : 'Daily spending chart, no spending yet.'
+        peak
+          ? `Daily spending chart. Highest day: ${parseParts(peak.date).d} ${formatMonth(month)}, ${formatMoney(peak.total)}.`
+          : 'Daily spending chart, no spending yet.'
       }>
       <View style={styles.header}>
         <Text variant="label" tone="textSecondary">
@@ -46,7 +54,7 @@ export function DailyBars({ month, daily, today, height = 96 }: DailyBarsProps) 
           return (
             <Bar
               key={day}
-              index={i}
+              progress={progress}
               ratio={value / max}
               height={height}
               color={day === todayDay ? t.colors.primary : value > 0 ? t.colors.secondary : t.colors.track}
@@ -56,13 +64,13 @@ export function DailyBars({ month, daily, today, height = 96 }: DailyBarsProps) 
         })}
       </View>
       <View style={styles.axis}>
-        <Text variant="label" tone="textTertiary">
+        <Text variant="label" tone="textSecondary">
           1
         </Text>
-        <Text variant="label" tone="textTertiary">
+        <Text variant="label" tone="textSecondary">
           {Math.ceil(days / 2)}
         </Text>
-        <Text variant="label" tone="textTertiary">
+        <Text variant="label" tone="textSecondary">
           {days}
         </Text>
       </View>
@@ -70,13 +78,23 @@ export function DailyBars({ month, daily, today, height = 96 }: DailyBarsProps) 
   );
 }
 
-const Bar = memo(function Bar({ index, ratio, height, color, future }: { index: number; ratio: number; height: number; color: string; future: boolean }) {
+const Bar = memo(function Bar({
+  progress,
+  ratio,
+  height,
+  color,
+  future,
+}: {
+  progress: SharedValue<number>;
+  ratio: number;
+  height: number;
+  color: string;
+  future: boolean;
+}) {
   const styles = useStyles();
-  const grow = useSharedValue(0);
-  useEffect(() => {
-    grow.value = withDelay(index * 12, withTiming(ratio, { duration: duration.progress, easing: easing.standard }));
-  }, [ratio, index, grow]);
-  const style = useAnimatedStyle(() => ({ height: Math.max(3, grow.value * height) }));
+  const style = useAnimatedStyle(() => ({
+    height: Math.max(3, progress.get() * ratio * height),
+  }));
   return (
     <View style={styles.slot}>
       <Animated.View style={[styles.bar, { backgroundColor: color, opacity: future ? 0.5 : 1 }, style]} />

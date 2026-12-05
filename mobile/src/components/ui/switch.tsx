@@ -11,14 +11,15 @@ interface SwitchProps {
 /** Native switch in LifeMate colours (React Native Web needs its own props). */
 export function Switch({ value, onValueChange, accessibilityLabel, disabled }: SwitchProps) {
   const t = useTheme();
-  const webColors = Platform.OS === 'web' ? { activeThumbColor: t.colors.surface, activeTrackColor: t.colors.primary } : {};
+  const thumb = t.scheme === 'dark' ? '#E5ECE9' : t.colors.surface;
+  const webColors = Platform.OS === 'web' ? { activeThumbColor: thumb, activeTrackColor: t.colors.primary } : {};
   return (
     <RNSwitch
       value={value}
       onValueChange={onValueChange}
       disabled={disabled}
       trackColor={{ true: t.colors.primary, false: t.colors.borderStrong }}
-      thumbColor={t.colors.surface}
+      thumbColor={thumb}
       accessibilityLabel={accessibilityLabel}
       {...webColors}
     />

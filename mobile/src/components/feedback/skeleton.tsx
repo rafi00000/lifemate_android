@@ -30,11 +30,11 @@ export function Skeleton({ width = '100%', height = 14, radius = 8, style }: Ske
 
   useEffect(() => {
     if (reduceMotion) return;
-    opacity.value = withRepeat(withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }), -1, true);
+    opacity.set(withRepeat(withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }), -1, true));
     return () => cancelAnimation(opacity);
   }, [opacity, reduceMotion]);
 
-  const animated = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const animated = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   return <Animated.View style={[styles.block, { width, height, borderRadius: radius }, animated, style]} />;
 }
 

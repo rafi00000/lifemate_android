@@ -38,20 +38,20 @@ export function Checkbox({ checked, onToggle, ringColor, size = 26, label, disab
   const scale = useSharedValue(1);
 
   useEffect(() => {
-    progress.value = withTiming(checked ? 1 : 0, { duration: duration.base, easing: easing.standard });
+    progress.set(withTiming(checked ? 1 : 0, { duration: duration.base, easing: easing.standard }));
     if (checked) {
-      scale.value = withSequence(withTiming(0.86, { duration: 90 }), withSpring(1, spring.pop));
+      scale.set(withSequence(withTiming(0.86, { duration: 90 }), withSpring(1, spring.pop)));
     }
   }, [checked, progress, scale]);
 
   const ring = ringColor ?? t.colors.borderStrong;
   const circleStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    borderColor: interpolateColor(progress.value, [0, 1], [ring, t.colors.success]),
-    backgroundColor: interpolateColor(progress.value, [0, 1], ['rgba(0,0,0,0)', t.colors.success]),
+    transform: [{ scale: scale.get() }],
+    borderColor: interpolateColor(progress.get(), [0, 1], [ring, t.colors.success]),
+    backgroundColor: interpolateColor(progress.get(), [0, 1], ['rgba(0,0,0,0)', t.colors.success]),
   }));
   const tickProps = useAnimatedProps(() => ({
-    strokeDashoffset: CHECK_LENGTH * (1 - progress.value),
+    strokeDashoffset: CHECK_LENGTH * (1 - progress.get()),
   }));
 
   return (
@@ -77,7 +77,7 @@ export function Checkbox({ checked, onToggle, ringColor, size = 26, label, disab
           <AnimatedPath
             d="M3.5 8.5 L6.6 11.4 L12.5 5"
             fill="none"
-            stroke="#FFFFFF"
+            stroke={t.colors.onPrimary}
             strokeWidth={2.2}
             strokeLinecap="round"
             strokeLinejoin="round"

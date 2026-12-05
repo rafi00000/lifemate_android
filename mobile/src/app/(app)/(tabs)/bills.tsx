@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SkeletonList } from '@/components/feedback/skeleton';
@@ -35,12 +35,12 @@ export default function BillsScreen() {
   const paid = useBills('paid', view === 'paid');
 
   const sections = useMemo(() => sectionBills(unpaid.data ?? [], today), [unpaid.data, today]);
-  const next30 = useMemo(
+  const dueSoon = useMemo(
     () => (unpaid.data ?? []).filter((b) => diffDays(today, b.dueDate) <= 30),
     [unpaid.data, today],
   );
   const overdueCount = sections.find((s) => s.key === 'overdue')?.bills.length ?? 0;
-  const open = (b: Bill) => router.push({ pathname: '/bill-editor', params: { id: b.id } });
+  const open = useCallback((b: Bill) => router.push({ pathname: '/bill-editor', params: { id: b.id } }), []);
   const active = view === 'upcoming' ? unpaid : paid;
 
   return (
@@ -53,11 +53,11 @@ export default function BillsScreen() {
             <Card tone="tinted" style={styles.summary}>
               <View style={styles.flex}>
                 <Text variant="label" tone="textSecondary">
-                  Due in the next 30 days
+                  {overdueCount > 0 ? 'Overdue & next 30 days' : 'Due in the next 30 days'}
                 </Text>
-                <AnimatedAmount value={next30.reduce((s, b) => s + b.amount, 0)} variant="amountL" tone="primaryStrong" />
+                <AnimatedAmount value={dueSoon.reduce((s, b) => s + b.amount, 0)} variant="amountL" tone="primaryStrong" />
                 <Text variant="caption" tone="textSecondary">
-                  {next30.length} bill{next30.length === 1 ? '' : 's'}
+                  {dueSoon.length} bill{dueSoon.length === 1 ? '' : 's'}
                 </Text>
               </View>
               {overdueCount > 0 ? (
@@ -88,7 +88,7 @@ export default function BillsScreen() {
           <Card>
             <SkeletonList count={4} />
           </Card>
-        ) : active.isError ? (
+        ) : active.isError && !active.data ? (
           <ErrorState message={errorMessage(active.error)} onRetry={() => void active.refetch()} />
         ) : view === 'paid' ? (
           (paid.data ?? []).length === 0 ? (
@@ -99,7 +99,7 @@ export default function BillsScreen() {
                 {paid.data!.map((b, i) => (
                   <View key={b.id}>
                     {i > 0 ? <Divider inset={54} /> : null}
-                    <BillRow bill={b} onPress={open} />
+                    <BillRow bill={b} today={today} onPress={open} />
                   </View>
                 ))}
               </View>
@@ -129,7 +129,7 @@ export default function BillsScreen() {
                   {section.bills.map((b, i) => (
                     <View key={b.id}>
                       {i > 0 ? <Divider inset={54} /> : null}
-                      <BillRow bill={b} onPress={open} onPay={setPaying} />
+                      <BillRow bill={b} today={today} onPress={open} onPay={setPaying} />
                     </View>
                   ))}
                 </View>

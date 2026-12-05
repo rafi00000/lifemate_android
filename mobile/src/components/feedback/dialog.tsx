@@ -47,6 +47,11 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const resolver = useRef<((v: boolean) => void) | null>(null);
 
   const confirm = useCallback<Confirm>((opts) => {
+    // Never leak a previous unresolved dialog Promise if called concurrently.
+    if (resolver.current) {
+      resolver.current(false);
+      resolver.current = null;
+    }
     setOptions(opts);
     return new Promise<boolean>((resolve) => {
       resolver.current = resolve;

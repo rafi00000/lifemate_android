@@ -9,10 +9,11 @@ import { Screen } from '@/components/layout/screen';
 import { Card } from '@/components/ui/card';
 import { Fab } from '@/components/ui/fab';
 import { Icon } from '@/components/ui/icon';
-import { Avatar, Pill } from '@/components/ui/misc';
+import { IconBadge } from '@/components/ui/misc';
 import { ProgressBar } from '@/components/ui/progress';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Text } from '@/components/ui/text';
+import { TextField } from '@/components/ui/text-field';
 import { useGroceryLists } from '@/features/groceries/api';
 import { NewListSheet } from '@/features/groceries/new-list-sheet';
 import { useNotes } from '@/features/notes/api';
@@ -26,8 +27,9 @@ export default function ListsScreen() {
   const styles = useStyles();
   const [tab, setTab] = useState<Tab>('groceries');
   const [creating, setCreating] = useState(false);
+  const [noteQuery, setNoteQuery] = useState('');
   const lists = useGroceryLists();
-  const notes = useNotes();
+  const notes = useNotes(noteQuery);
 
   return (
     <>
@@ -42,7 +44,25 @@ export default function ListsScreen() {
             { value: 'notes', label: 'Notes', count: notes.data?.length },
           ]}
         />
-        <View style={styles.content}>{tab === 'groceries' ? <GroceryLists query={lists} onCreate={() => setCreating(true)} /> : <Notes query={notes} />}</View>
+        {tab === 'notes' ? (
+          <View style={styles.search}>
+            <TextField
+              value={noteQuery}
+              onChangeText={setNoteQuery}
+              placeholder="Search notes & checklists…"
+              icon="search"
+              returnKeyType="search"
+              accessibilityLabel="Search notes"
+            />
+          </View>
+        ) : null}
+        <View style={styles.content}>
+          {tab === 'groceries' ? (
+            <GroceryLists query={lists} onCreate={() => setCreating(true)} />
+          ) : (
+            <Notes query={notes} searching={noteQuery.trim().length > 0} />
+          )}
+        </View>
       </Screen>
       <Fab
         label={tab === 'groceries' ? 'New list' : 'New note'}
@@ -57,13 +77,13 @@ export default function ListsScreen() {
 function GroceryLists({ query, onCreate }: { query: ReturnType<typeof useGroceryLists>; onCreate: () => void }) {
   const styles = useStyles();
   if (query.isPending) return <ListSkeleton />;
-  if (query.isError) return <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
-  if (query.data.length === 0) {
+  if (query.isError && !query.data) return <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
+  if (!query.data || query.data.length === 0) {
     return (
       <EmptyState
         icon="shopping-cart"
         title="No grocery lists yet"
-        message="Make a list for the weekly bazar and tick items off as you shop. You can share it with family or flatmates."
+        message="Make a list for the weekly bazar and tick items off as you shop. Share checklists anytime via WhatsApp or SMS."
         actionLabel="Create a list"
         onAction={onCreate}
       />
@@ -84,18 +104,14 @@ function ListCard({ list }: { list: GroceryListSummary }) {
   const t = useTheme();
   const styles = useStyles();
   const bought = list.totalItems - list.pendingItems;
-  const shared = list.members.length > 0 || !list.isOwner;
-  const people = list.isOwner ? list.members : [list.owner, ...list.members.filter((m) => m.id !== list.owner.id)];
 
   return (
     <Card
       onPress={() => router.push({ pathname: '/grocery/[id]', params: { id: list.id } })}
-      accessibilityLabel={`${list.name}, ${list.pendingItems} of ${list.totalItems} items left${shared ? ', shared' : ''}`}
+      accessibilityLabel={`${list.name}, ${list.pendingItems} of ${list.totalItems} items left`}
       testID={`grocery-list-${list.id}`}>
       <View style={styles.listTop}>
-        <View style={styles.listIcon}>
-          <Icon name="shopping-bag" size={18} tone="primary" />
-        </View>
+        <IconBadge icon="shopping-bag" />
         <View style={styles.flex}>
           <Text variant="cardTitle" numberOfLines={1}>
             {list.name}
@@ -108,37 +124,32 @@ function ListCard({ list }: { list: GroceryListSummary }) {
                 : `${list.pendingItems} to buy · ${bought} in cart`}
           </Text>
         </View>
-        {shared ? (
-          <View style={styles.avatars}>
-            {people.slice(0, 3).map((p, i) => (
-              <View key={p.id} style={[styles.avatarRing, i > 0 && styles.avatarOverlap]}>
-                <Avatar name={p.name} size={26} />
-              </View>
-            ))}
-          </View>
-        ) : null}
         <Icon name="chevron-right" size={18} tone="textTertiary" />
       </View>
       {list.totalItems > 0 ? (
-        <ProgressBar value={bought / list.totalItems} height={6} color={list.pendingItems === 0 ? t.colors.success : t.colors.primary} style={styles.listProgress} />
+        <ProgressBar
+          value={bought / list.totalItems}
+          height={6}
+          color={list.pendingItems === 0 ? t.colors.success : t.colors.primary}
+          style={styles.listProgress}
+        />
       ) : null}
-      {!list.isOwner ? <Pill label={`Shared by ${list.owner.name}`} tone="primary" icon="users" style={styles.sharedPill} /> : null}
     </Card>
   );
 }
 
-function Notes({ query }: { query: ReturnType<typeof useNotes> }) {
+function Notes({ query, searching }: { query: ReturnType<typeof useNotes>; searching: boolean }) {
   const styles = useStyles();
   if (query.isPending) return <ListSkeleton />;
-  if (query.isError) return <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
-  if (query.data.length === 0) {
+  if (query.isError && !query.data) return <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
+  if (!query.data || query.data.length === 0) {
     return (
       <EmptyState
-        icon="edit-3"
-        title="No notes yet"
-        message="Jot down ideas, plans or quick checklists."
-        actionLabel="Write a note"
-        onAction={() => router.push('/note-editor')}
+        icon={searching ? 'search' : 'edit-3'}
+        title={searching ? 'No matching notes' : 'No notes yet'}
+        message={searching ? 'Try a different keyword.' : 'Jot down ideas, plans or quick checklists.'}
+        actionLabel={searching ? undefined : 'Write a note'}
+        onAction={searching ? undefined : () => router.push('/note-editor')}
       />
     );
   }
@@ -180,7 +191,7 @@ function NoteCard({ note }: { note: Note }) {
               </Text>
             </View>
           ))}
-          <Text variant="label" tone="textTertiary">
+          <Text variant="label" tone="textSecondary">
             {done}/{note.checklist.length} done
           </Text>
         </View>
@@ -192,7 +203,7 @@ function NoteCard({ note }: { note: Note }) {
 function ListSkeleton() {
   const styles = useStyles();
   return (
-    <View style={styles.stack}>
+    <View style={styles.stack} accessibilityRole="progressbar" accessibilityLabel="Loading lists">
       <Skeleton height={92} radius={20} />
       <Skeleton height={92} radius={20} />
     </View>
@@ -201,15 +212,11 @@ function ListSkeleton() {
 
 const useStyles = makeStyles((t) => ({
   flex: { flex: 1 },
+  search: { marginTop: t.space.lg },
   content: { marginTop: t.space.xl },
   stack: { gap: t.space.md },
   listTop: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  listIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: t.colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   listProgress: { marginTop: t.space.lg },
-  avatars: { flexDirection: 'row' },
-  avatarRing: { borderRadius: 15, borderWidth: 2, borderColor: t.colors.surface },
-  avatarOverlap: { marginLeft: -10 },
-  sharedPill: { marginTop: t.space.md },
   noteTop: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
   noteBody: { marginTop: t.space.xs },
   noteChecklist: { marginTop: t.space.md, gap: t.space.xs + 2 },

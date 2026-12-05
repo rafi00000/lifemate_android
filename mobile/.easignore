@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+.expo-export-test/
+dist/
+web-build/
+android/
+ios/
+*.log
+*.apk
+*.aab
+*.jks
+*.keystore
+expo-env.d.ts

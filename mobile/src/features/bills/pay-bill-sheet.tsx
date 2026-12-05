@@ -1,19 +1,24 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useToast } from '@/components/feedback/toast';
+import { AmountInput } from '@/components/ui/amount-input';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
+import { ChipGroup } from '@/components/ui/chip';
+import { Calendar } from '@/components/ui/date-picker';
 import { IconBadge } from '@/components/ui/misc';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { CATEGORY_META } from '@/constants/categories';
+import { FormError } from '@/features/forms/form-error';
+import { alertToast } from '@/features/money/budget-copy';
 import { useRetained } from '@/hooks/use-retained';
 import { errorMessage } from '@/services/api/errors';
 import { makeStyles } from '@/theme';
 import type { Bill } from '@/types/api';
-import { dueLabel, formatDayMonth, nextOccurrence } from '@/utils/date';
+import { addDays, dueLabel, formatDayMonth, nextOccurrence, todayString } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
-import { formatMoney } from '@/utils/money';
+import { formatMoney, parseMoneyInput, toMoneyInput } from '@/utils/money';
 import { usePayBill, useUndoBillPayment } from './api';
 
 interface PayBillSheetProps {
@@ -22,8 +27,8 @@ interface PayBillSheetProps {
 }
 
 /**
- * Confirms a payment and (by default) logs it as an expense, so the bill and
- * the monthly spending stay consistent. Undo restores both.
+ * Confirms a bill payment with editable variable amount (e.g. electricity/gas)
+ * and payment date, optionally logging it as an expense atomically.
  */
 export function PayBillSheet({ bill, onClose }: PayBillSheetProps) {
   const shown = useRetained(bill);
@@ -39,16 +44,36 @@ function PayBillPanel({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   const toast = useToast();
   const pay = usePayBill();
   const undo = useUndoBillPayment();
+  const [today] = useState(todayString);
+  const [amountText, setAmountText] = useState(toMoneyInput(bill.amount));
+  const [paidOn, setPaidOn] = useState(today);
+  const [pickDate, setPickDate] = useState(false);
   const [logExpense, setLogExpense] = useState(true);
+  const [error, setError] = useState<string>();
   const meta = CATEGORY_META[bill.category];
 
+  const parsedAmount = parseMoneyInput(amountText);
+  const yesterday = addDays(today, -1);
+  const dateChoice = paidOn === today ? 'today' : paidOn === yesterday ? 'yesterday' : 'pick';
+
   const confirm = () => {
+    if (parsedAmount === null) {
+      setError('Enter a valid payment amount, e.g. 1200');
+      return;
+    }
+    setError(undefined);
     pay.mutate(
-      { bill, logExpense },
+      { bill, logExpense, amount: parsedAmount, paidOn },
       {
-        onSuccess: (updated) => {
+        onSuccess: ({ data: updated, alerts }) => {
           haptics.success();
           onClose();
+          const budgetMsg = alertToast(alerts);
+          if (budgetMsg) {
+            haptics.warning();
+            toast.warning(budgetMsg);
+            return;
+          }
           const next = bill.recurrence !== 'none' ? ` Next due ${formatDayMonth(updated.dueDate)}.` : '';
           toast.success(`${bill.name} paid.${next}`, {
             label: 'Undo',
@@ -56,8 +81,8 @@ function PayBillPanel({ bill, onClose }: { bill: Bill; onClose: () => void }) {
           });
         },
         onError: (err) => {
-          onClose();
-          toast.error(errorMessage(err));
+          // Keep the sheet open on error so the user can retry or adjust values.
+          setError(errorMessage(err));
         },
       },
     );
@@ -65,31 +90,73 @@ function PayBillPanel({ bill, onClose }: { bill: Bill; onClose: () => void }) {
 
   return (
     <View style={styles.body}>
+      <FormError message={error} />
       <View style={styles.summary}>
-        <IconBadge icon={meta.icon} color={meta.color} size={48} />
+        <IconBadge icon={meta.icon} color={meta.color} size={44} />
         <View style={styles.flex}>
           <Text variant="cardTitle">{bill.name}</Text>
           <Text variant="caption" tone="textSecondary">
-            {dueLabel(bill.dueDate)}
+            {dueLabel(bill.dueDate, today)}
           </Text>
         </View>
-        <Text variant="amountL">{formatMoney(bill.amount)}</Text>
       </View>
+
+      <AmountInput
+        value={amountText}
+        onChangeText={(v) => {
+          setAmountText(v);
+          if (error) setError(undefined);
+        }}
+      />
+
+      <ChipGroup
+        scroll
+        accessibilityLabel="Payment date"
+        value={pickDate ? 'pick' : dateChoice}
+        onChange={(v) => {
+          if (v === 'pick') return setPickDate(true);
+          setPickDate(false);
+          setPaidOn(v === 'today' ? today : yesterday);
+        }}
+        options={[
+          { value: 'today', label: 'Paid today', icon: 'sun' },
+          { value: 'yesterday', label: 'Yesterday', icon: 'rotate-ccw' },
+          { value: 'pick', label: dateChoice === 'pick' ? formatDayMonth(paidOn, today) : 'Other day', icon: 'calendar' },
+        ]}
+      />
+      {pickDate ? (
+        <Calendar
+          value={paidOn}
+          onChange={(d) => {
+            setPaidOn(d);
+            setPickDate(false);
+          }}
+        />
+      ) : null}
+
       {bill.recurrence !== 'none' ? (
         <Text variant="callout" tone="textSecondary">
-          After paying, this bill moves to its next due date: {formatDayMonth(nextOccurrence(bill.dueDate, bill.recurrence, bill.anchorDay))}.
+          After paying, this bill moves to its next due date: {formatDayMonth(nextOccurrence(bill.dueDate, bill.recurrence, bill.anchorDay), today)}.
         </Text>
       ) : null}
       <View style={styles.toggle}>
         <View style={styles.flex}>
           <Text variant="bodyMedium">Add to expenses</Text>
           <Text variant="caption" tone="textSecondary">
-            Counts towards this month’s {meta.label.toLowerCase()} spending.
+            Counts towards {meta.label.toLowerCase()} spending.
           </Text>
         </View>
         <Switch value={logExpense} onValueChange={setLogExpense} accessibilityLabel="Add this payment to expenses" />
       </View>
-      <Button label={`Paid ${formatMoney(bill.amount)}`} icon="check" size="lg" fullWidth onPress={confirm} loading={pay.isPending} testID="bill-pay-confirm" />
+      <Button
+        label={`Paid ${formatMoney(parsedAmount ?? bill.amount)}`}
+        icon="check"
+        size="lg"
+        fullWidth
+        onPress={confirm}
+        loading={pay.isPending}
+        testID="bill-pay-confirm"
+      />
     </View>
   );
 }

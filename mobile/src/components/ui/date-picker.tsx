@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import { useToday } from '@/hooks/use-today';
 import { duration, makeStyles, useTheme } from '@/theme';
-import { addDays, formatLongDate, formatMonth, monthGrid, monthKey, shiftMonth, todayString, WEEKDAYS_SHORT } from '@/utils/date';
+import { addDays, formatDayMonth, formatLongDate, formatMonth, monthGrid, monthKey, shiftMonth, WEEKDAYS_SHORT } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { ChipGroup } from './chip';
 import { IconButton } from './icon-button';
@@ -23,7 +24,7 @@ interface CalendarProps {
 export function Calendar({ value, onChange, minDate }: CalendarProps) {
   const t = useTheme();
   const styles = useStyles();
-  const today = todayString();
+  const today = useToday();
   const [month, setMonth] = useState(monthKey(value ?? today));
   const days = useMemo(() => monthGrid(month, 6 /* Saturday: Bangladesh week */), [month]);
   const weekdayOrder = [6, 0, 1, 2, 3, 4, 5];
@@ -89,7 +90,7 @@ interface DueDateFieldProps {
 
 /** Quick chips for the common cases, with the full calendar one tap away. */
 export function DueDateField({ value, onChange, allowNone = true }: DueDateFieldProps) {
-  const today = todayString();
+  const today = useToday();
   const quick: Record<Exclude<QuickDate, 'pick' | 'none'>, string> = {
     today,
     tomorrow: addDays(today, 1),
@@ -97,13 +98,13 @@ export function DueDateField({ value, onChange, allowNone = true }: DueDateField
   };
   const current: QuickDate =
     value === null ? 'none' : value === quick.today ? 'today' : value === quick.tomorrow ? 'tomorrow' : value === quick.nextWeek ? 'nextWeek' : 'pick';
-  const [showCalendar, setShowCalendar] = useState(current === 'pick');
+  const [showCalendar, setShowCalendar] = useState(false);
 
   const options = [
     { value: 'today' as const, label: 'Today', icon: 'sun' as const },
     { value: 'tomorrow' as const, label: 'Tomorrow', icon: 'sunrise' as const },
     { value: 'nextWeek' as const, label: 'Next week', icon: 'calendar' as const },
-    { value: 'pick' as const, label: current === 'pick' && value ? value : 'Pick date', icon: 'more-horizontal' as const },
+    { value: 'pick' as const, label: current === 'pick' && value ? formatDayMonth(value, today) : 'Pick date', icon: 'more-horizontal' as const },
     ...(allowNone ? [{ value: 'none' as const, label: 'No date', icon: 'slash' as const }] : []),
   ];
 
@@ -116,14 +117,22 @@ export function DueDateField({ value, onChange, allowNone = true }: DueDateField
         value={showCalendar ? 'pick' : current}
         onChange={(v) => {
           if (v === 'pick') {
-            setShowCalendar(true);
+            setShowCalendar((s) => !s);
             return;
           }
           setShowCalendar(false);
           onChange(v === 'none' ? null : quick[v]);
         }}
       />
-      {showCalendar ? <Calendar value={value} onChange={onChange} /> : null}
+      {showCalendar ? (
+        <Calendar
+          value={value}
+          onChange={(d) => {
+            onChange(d);
+            setShowCalendar(false);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

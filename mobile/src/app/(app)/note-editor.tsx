@@ -12,6 +12,7 @@ import { Icon } from '@/components/ui/icon';
 import { IconButton } from '@/components/ui/icon-button';
 import { Text } from '@/components/ui/text';
 import { EditorScaffold } from '@/features/forms/editor-scaffold';
+import { FormError } from '@/features/forms/form-error';
 import { useDeleteNote, useNote, useSaveNote } from '@/features/notes/api';
 import { errorMessage } from '@/services/api/errors';
 import { enterFade, exitFade, layoutTransition, makeStyles, MAX_FONT_SCALE, useTheme } from '@/theme';
@@ -32,7 +33,7 @@ export default function NoteEditorScreen() {
       </EditorScaffold>
     );
   }
-  return <NoteForm note={existing.data} />;
+  return <NoteForm key={existing.data?.id ?? 'new'} note={existing.data} />;
 }
 
 function NoteForm({ note }: { note?: Note }) {
@@ -86,9 +87,13 @@ function NoteForm({ note }: { note?: Note }) {
         </>
       }
       footer={<Button label="Save note" size="lg" fullWidth onPress={submit} loading={save.isPending} />}>
+      <FormError message={error} />
       <TextInput
         value={title}
-        onChangeText={setTitle}
+        onChangeText={(v) => {
+          setTitle(v);
+          if (error) setError(undefined);
+        }}
         placeholder="Title"
         placeholderTextColor={t.colors.textTertiary}
         maxLength={120}
@@ -98,7 +103,10 @@ function NoteForm({ note }: { note?: Note }) {
       />
       <TextInput
         value={body}
-        onChangeText={setBody}
+        onChangeText={(v) => {
+          setBody(v);
+          if (error) setError(undefined);
+        }}
         placeholder="Start writing…"
         placeholderTextColor={t.colors.textTertiary}
         multiline
@@ -107,11 +115,6 @@ function NoteForm({ note }: { note?: Note }) {
         style={[t.typography.body, styles.body, { color: t.colors.text }]}
         accessibilityLabel="Note text"
       />
-      {error ? (
-        <Text variant="caption" tone="dangerText">
-          {error}
-        </Text>
-      ) : null}
 
       <View style={styles.checklist}>
         {items.map((item) => (
@@ -127,7 +130,9 @@ function NoteForm({ note }: { note?: Note }) {
               style={[t.typography.body, styles.itemInput, { color: item.done ? t.colors.textTertiary : t.colors.text }, item.done && styles.strike]}
               accessibilityLabel="Checklist item"
               returnKeyType="next"
-              onSubmitEditing={() => setItems((l) => [...l, withKey({ text: '', done: false })])}
+              onSubmitEditing={() =>
+                setItems((l) => (l.length < 100 ? [...l, withKey({ text: '', done: false })] : l))
+              }
             />
             <IconButton icon="x" label="Remove item" size={32} tone="textTertiary" onPress={() => setItems((l) => l.filter((i) => i.key !== item.key))} />
           </Animated.View>

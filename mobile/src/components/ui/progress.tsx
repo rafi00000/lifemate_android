@@ -32,10 +32,10 @@ export function ProgressBar({ value, color, height = 8, style, accessibilityLabe
   const progress = useSharedValue(0);
 
   useEffect(() => {
-    progress.value = withTiming(clamped, { duration: duration.progress, easing: easing.inOut });
+    progress.set(withTiming(clamped, { duration: duration.progress, easing: easing.inOut }));
   }, [clamped, progress]);
 
-  const fillStyle = useAnimatedStyle(() => ({ width: `${progress.value * 100}%` }));
+  const fillStyle = useAnimatedStyle(() => ({ width: `${progress.get() * 100}%` }));
 
   return (
     <View
@@ -68,11 +68,11 @@ export function ProgressRing({ value, size = 76, stroke = 8, color, trackColor, 
   const progress = useSharedValue(0);
 
   useEffect(() => {
-    progress.value = withTiming(clamped, { duration: duration.progress + 100, easing: easing.inOut });
+    progress.set(withTiming(clamped, { duration: duration.progress + 100, easing: easing.inOut }));
   }, [clamped, progress]);
 
   const animatedProps = useAnimatedProps(() => ({
-    strokeDashoffset: circumference * (1 - progress.value),
+    strokeDashoffset: circumference * (1 - progress.get()),
   }));
 
   return (

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Skeleton } from '@/components/feedback/skeleton';
@@ -17,6 +17,7 @@ import { BillRow } from '@/features/bills/bill-row';
 import { PayBillSheet } from '@/features/bills/pay-bill-sheet';
 import { useDashboard } from '@/features/dashboard/api';
 import { QuickActions } from '@/features/dashboard/quick-actions';
+import { QuickAddGrocerySheet } from '@/features/groceries/quick-add-item-sheet';
 import { AddExpenseSheet } from '@/features/money/add-expense-sheet';
 import { budgetHeadline, categoryWarning } from '@/features/money/budget-copy';
 import { QuickAddTaskSheet } from '@/features/tasks/quick-add-sheet';
@@ -24,7 +25,7 @@ import { TaskRow } from '@/features/tasks/task-row';
 import { useTaskActions } from '@/features/tasks/use-task-actions';
 import { useToday } from '@/hooks/use-today';
 import { errorMessage } from '@/services/api/errors';
-import { useAuth } from '@/store/auth';
+import { useProfile } from '@/store/auth';
 import { enterCard, makeStyles, useTheme } from '@/theme';
 import type { Bill, Dashboard } from '@/types/api';
 import { daysInMonth, formatLongDate, formatMonth, greetingFor, parseParts } from '@/utils/date';
@@ -33,10 +34,11 @@ import { formatMoney } from '@/utils/money';
 export default function TodayScreen() {
   const styles = useStyles();
   const today = useToday();
-  const user = useAuth((s) => s.user);
+  const user = useProfile((s) => s.profile);
   const dashboard = useDashboard(today);
-  const [sheet, setSheet] = useState<'task' | 'expense' | null>(null);
+  const [sheet, setSheet] = useState<'task' | 'expense' | 'grocery' | null>(null);
   const [paying, setPaying] = useState<Bill | null>(null);
+  const openBill = useCallback((b: Bill) => router.push({ pathname: '/bill-editor', params: { id: b.id } }), []);
   const firstName = user?.name.split(' ')[0] ?? 'there';
   const d = dashboard.data;
 
@@ -73,24 +75,25 @@ export default function TodayScreen() {
                   { key: 'task', label: 'Task', icon: 'check-circle', onPress: () => setSheet('task') },
                   { key: 'expense', label: 'Expense', icon: 'credit-card', onPress: () => setSheet('expense') },
                   { key: 'bill', label: 'Bill', icon: 'calendar', onPress: () => router.push('/bill-editor') },
-                  { key: 'grocery', label: 'Grocery', icon: 'shopping-cart', onPress: () => router.push('/lists') },
+                  { key: 'grocery', label: 'Grocery', icon: 'shopping-cart', onPress: () => setSheet('grocery') },
                 ]}
               />
             </Animated.View>
 
             {isBrandNew(d) ? <GettingStarted onAddTask={() => setSheet('task')} onAddExpense={() => setSheet('expense')} /> : null}
 
-            <TodayTasks data={d} onAdd={() => setSheet('task')} />
+            <TodayTasks data={d} today={today} onAdd={() => setSheet('task')} />
             <Animated.View entering={enterCard(4)}>
               <MoneyCard data={d} today={today} />
             </Animated.View>
-            <UpcomingBills data={d} onPay={setPaying} />
+            <UpcomingBills data={d} today={today} onPay={setPaying} onOpen={openBill} />
             <Groceries data={d} />
           </>
         ) : null}
       </Screen>
       <QuickAddTaskSheet visible={sheet === 'task'} onClose={() => setSheet(null)} />
       <AddExpenseSheet visible={sheet === 'expense'} onClose={() => setSheet(null)} />
+      <QuickAddGrocerySheet visible={sheet === 'grocery'} onClose={() => setSheet(null)} />
       <PayBillSheet bill={paying} onClose={() => setPaying(null)} />
     </>
   );
@@ -153,7 +156,7 @@ function DayOverview({ data }: { data: Dashboard }) {
   );
 }
 
-function TodayTasks({ data, onAdd }: { data: Dashboard; onAdd: () => void }) {
+function TodayTasks({ data, today, onAdd }: { data: Dashboard; today: string; onAdd: () => void }) {
   const styles = useStyles();
   const { onToggle, onOpen } = useTaskActions();
   const items = data.tasks.items;
@@ -173,7 +176,7 @@ function TodayTasks({ data, onAdd }: { data: Dashboard; onAdd: () => void }) {
             {items.map((task, i) => (
               <View key={task.id}>
                 {i > 0 ? <Divider inset={38} /> : null}
-                <TaskRow task={task} onToggle={onToggle} onPress={onOpen} />
+                <TaskRow task={task} today={today} onToggle={onToggle} onPress={onOpen} />
               </View>
             ))}
           </View>
@@ -217,6 +220,7 @@ function MoneyCard({ data, today }: { data: Dashboard; today: string }) {
         ) : (
           <Pressable
             style={styles.setBudget}
+            hitSlop={10}
             onPress={() => router.push({ pathname: '/budget', params: { month: spending.month } })}
             accessibilityRole="button"
             accessibilityLabel="Set a monthly budget">
@@ -252,7 +256,17 @@ function MoneyCard({ data, today }: { data: Dashboard; today: string }) {
   );
 }
 
-function UpcomingBills({ data, onPay }: { data: Dashboard; onPay: (bill: Bill) => void }) {
+function UpcomingBills({
+  data,
+  today,
+  onPay,
+  onOpen,
+}: {
+  data: Dashboard;
+  today: string;
+  onPay: (bill: Bill) => void;
+  onOpen: (bill: Bill) => void;
+}) {
   const styles = useStyles();
   const { bills } = data;
   if (bills.upcoming.length === 0) return null;
@@ -269,7 +283,7 @@ function UpcomingBills({ data, onPay }: { data: Dashboard; onPay: (bill: Bill) =
           {bills.upcoming.map((bill, i) => (
             <View key={bill.id}>
               {i > 0 ? <Divider inset={50} /> : null}
-              <BillRow bill={bill} compact onPay={onPay} onPress={(b) => router.push({ pathname: '/bill-editor', params: { id: b.id } })} />
+              <BillRow bill={bill} today={today} compact onPay={onPay} onPress={onOpen} />
             </View>
           ))}
         </View>
@@ -340,7 +354,7 @@ function GettingStarted({ onAddTask, onAddExpense }: { onAddTask: () => void; on
 function DashboardSkeleton() {
   const styles = useStyles();
   return (
-    <View accessibilityLabel="Loading your day" style={styles.skeleton}>
+    <View accessibilityRole="progressbar" accessibilityLabel="Loading your day" style={styles.skeleton}>
       <Skeleton height={116} radius={20} />
       <Skeleton height={86} radius={20} />
       <Skeleton width="40%" height={18} />

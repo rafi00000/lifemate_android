@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, type TextInput } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, View, type TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConfirm } from '@/components/feedback/dialog';
 import { SkeletonList } from '@/components/feedback/skeleton';
@@ -22,6 +22,7 @@ import {
   useDeleteList,
   useGroceryList,
   useRenameList,
+  useRestoreGroceryItems,
   useToggleItem,
   useUpdateItem,
 } from '@/features/groceries/api';
@@ -45,6 +46,7 @@ export default function GroceryListScreen() {
   const updateItem = useUpdateItem(id);
   const deleteItem = useDeleteItem(id);
   const clear = useClearPurchased(id);
+  const restoreItems = useRestoreGroceryItems(id);
   const rename = useRenameList(id);
   const deleteList = useDeleteList();
   const confirm = useConfirm();
@@ -54,20 +56,28 @@ export default function GroceryListScreen() {
   const [editing, setEditing] = useState<GroceryItem | null>(null);
   const [menu, setMenu] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [newName, setNewName] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const inputRef = useRef<TextInput>(null);
 
   const items = useMemo(() => list.data?.items ?? [], [list.data]);
   const pending = useMemo(() => items.filter((i) => !i.purchased), [items]);
   const bought = useMemo(() => items.filter((i) => i.purchased), [items]);
 
-  const onError = (err: unknown) => toast.error(errorMessage(err));
+  const onError = useCallback((err: unknown) => toast.error(errorMessage(err)), [toast]);
+
+  const onTogglePending = useCallback(
+    (it: GroceryItem) => toggle.mutate({ id: it.id, purchased: true }, { onError }),
+    [toggle, onError],
+  );
+  const onToggleBought = useCallback(
+    (it: GroceryItem) => toggle.mutate({ id: it.id, purchased: false }, { onError }),
+    [toggle, onError],
+  );
 
   const submit = () => {
     if (!draft.trim()) return;
     add.mutate(parseQuickItem(draft), { onError });
     setDraft('');
-    // Keep the keyboard up for the next item: shopping lists are typed in bursts.
     inputRef.current?.focus();
   };
 
@@ -83,11 +93,54 @@ export default function GroceryListScreen() {
     });
   };
 
+  const clearCart = async () => {
+    const ok = await confirm({
+      title: `Clear ${bought.length} bought item${bought.length === 1 ? '' : 's'}?`,
+      message: 'You can undo this immediately if needed.',
+      confirmLabel: 'Clear',
+      destructive: true,
+    });
+    if (!ok) return;
+    clear.mutate(undefined, {
+      onSuccess: ({ removed, restoredItems }) => {
+        if (removed === 0) return;
+        toast.success(`Cleared ${removed} bought item${removed === 1 ? '' : 's'}`, {
+          label: 'Undo',
+          onPress: () => restoreItems.mutate(restoredItems, { onError }),
+        });
+      },
+      onError,
+    });
+  };
+
   const destroyList = async () => {
     setMenu(false);
-    if (!(await confirm({ title: `Delete “${list.data?.name}”?`, message: 'All items will be deleted for everyone it’s shared with.', confirmLabel: 'Delete', destructive: true }))) return;
-    deleteList.mutate(id, { onSuccess: () => toast.success('List deleted'), onError });
-    goBack();
+    if (
+      !(await confirm({
+        title: `Delete “${list.data?.name}”?`,
+        message: 'All items in this list will be deleted.',
+        confirmLabel: 'Delete',
+        destructive: true,
+      }))
+    ) {
+      return;
+    }
+    deleteList.mutate(id, {
+      onSuccess: () => {
+        toast.success('List deleted');
+        goBack();
+      },
+      onError,
+    });
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await list.refetch();
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   if (list.isError && !list.data) {
@@ -108,22 +161,20 @@ export default function GroceryListScreen() {
           right={
             data ? (
               <>
-                <IconButton icon={data.members.length || !data.isOwner ? 'users' : 'user-plus'} label="Share list" onPress={() => setSharing(true)} />
-                <IconButton
-                  icon="more-vertical"
-                  label="List options"
-                  onPress={() => {
-                    setNewName(data.name);
-                    setMenu(true);
-                  }}
-                />
+                <IconButton icon="share-2" label="Share or import items" onPress={() => setSharing(true)} />
+                <IconButton icon="more-vertical" label="List options" onPress={() => setMenu(true)} />
               </>
             ) : null
           }
         />
       </View>
 
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 120 }]} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 120 }]}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} tintColor={t.colors.primary} colors={[t.colors.primary]} />
+        }>
         {!data ? (
           <SkeletonList count={6} />
         ) : (
@@ -138,7 +189,7 @@ export default function GroceryListScreen() {
             ) : null}
 
             {pending.length === 0 && bought.length === 0 ? (
-              <EmptyState icon="shopping-cart" title="This list is empty" message="Type items below. Try “2 kg rice” or “eggs x12”." compact />
+              <EmptyState icon="shopping-cart" title="This list is empty" message="Type items below. Try “2 kg rice”, “500 ml milk”, or “eggs x12”." compact />
             ) : pending.length === 0 ? (
               <EmptyState icon="check" title="All bought" message="Nice. Clear the cart when you’re home." compact />
             ) : (
@@ -147,7 +198,7 @@ export default function GroceryListScreen() {
                   {pending.map((item, i) => (
                     <View key={item.id}>
                       {i > 0 ? <Divider inset={38} /> : null}
-                      <ItemRow item={item} onToggle={(it) => toggle.mutate({ id: it.id, purchased: true }, { onError })} onPress={setEditing} />
+                      <ItemRow item={item} onToggle={onTogglePending} onPress={setEditing} />
                     </View>
                   ))}
                 </View>
@@ -160,7 +211,7 @@ export default function GroceryListScreen() {
                   <Text variant="overline" tone="textSecondary">
                     In the cart · {bought.length}
                   </Text>
-                  <Pressable onPress={() => clear.mutate(undefined, { onError })} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear bought items">
+                  <Pressable onPress={() => void clearCart()} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear bought items">
                     <Text variant="label" tone="primary">
                       Clear
                     </Text>
@@ -171,7 +222,7 @@ export default function GroceryListScreen() {
                     {bought.map((item, i) => (
                       <View key={item.id}>
                         {i > 0 ? <Divider inset={38} /> : null}
-                        <ItemRow item={item} onToggle={(it) => toggle.mutate({ id: it.id, purchased: false }, { onError })} onPress={setEditing} />
+                        <ItemRow item={item} onToggle={onToggleBought} onPress={setEditing} />
                       </View>
                     ))}
                   </View>
@@ -212,23 +263,47 @@ export default function GroceryListScreen() {
           setEditing(null);
         }}
       />
-      {data ? <ShareSheet list={data} visible={sharing} onClose={() => setSharing(false)} onLeft={() => goBack()} /> : null}
+      {data ? <ShareSheet list={data} visible={sharing} onClose={() => setSharing(false)} /> : null}
       <BottomSheet visible={menu} onClose={() => setMenu(false)} title="List options">
-        <View style={styles.menu}>
-          <TextField label="Name" value={newName} onChangeText={setNewName} maxLength={60} />
-          <Button
-            label="Rename"
-            variant="secondary"
-            loading={rename.isPending}
-            onPress={() => {
-              if (!newName.trim()) return;
-              rename.mutate(newName.trim(), { onSuccess: () => setMenu(false), onError });
-            }}
+        {data ? (
+          <ListOptionsForm
+            initialName={data.name}
+            pending={rename.isPending}
+            onRename={(name) => rename.mutate(name, { onSuccess: () => setMenu(false), onError })}
+            onDelete={() => void destroyList()}
           />
-          {data?.isOwner ? <Button label="Delete list" variant="ghost" icon="trash-2" onPress={destroyList} /> : null}
-        </View>
+        ) : null}
       </BottomSheet>
     </KeyboardAvoidingView>
+  );
+}
+
+function ListOptionsForm({
+  initialName,
+  pending,
+  onRename,
+  onDelete,
+}: {
+  initialName: string;
+  pending: boolean;
+  onRename: (name: string) => void;
+  onDelete: () => void;
+}) {
+  const styles = useStyles();
+  const [name, setName] = useState(initialName);
+  return (
+    <View style={styles.menu}>
+      <TextField label="Name" value={name} onChangeText={setName} maxLength={60} />
+      <Button
+        label="Rename"
+        variant="secondary"
+        loading={pending}
+        onPress={() => {
+          if (name.trim()) onRename(name.trim());
+        }}
+      />
+      <Button label="Delete list" variant="ghost" icon="trash-2" onPress={onDelete} />
+    </View>
   );
 }
 

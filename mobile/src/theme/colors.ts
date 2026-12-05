@@ -61,8 +61,8 @@ export const lightColors: ColorTokens = {
   secondary: '#A8C9BC',
 
   text: '#22332E',
-  textSecondary: '#61706A',
-  textTertiary: '#8B9792',
+  textSecondary: '#586761',
+  textTertiary: '#66746E',
 
   accent: '#D3A86F',
   accentSoft: '#F6EEE2',
@@ -73,9 +73,9 @@ export const lightColors: ColorTokens = {
   warning: '#D9A65A',
   warningSoft: '#FAF0DE',
   warningText: '#8A5F1C',
-  danger: '#C96F6F',
+  danger: '#B54848',
   dangerSoft: '#F8E8E6',
-  dangerText: '#A24545',
+  dangerText: '#9C3B3B',
 
   track: '#E5ECE7',
   overlay: 'rgba(20, 32, 28, 0.38)',
@@ -98,8 +98,8 @@ export const darkColors: ColorTokens = {
   secondary: '#5E8A7C',
 
   text: '#E5ECE9',
-  textSecondary: '#A3B1AB',
-  textTertiary: '#76847E',
+  textSecondary: '#A8B7B1',
+  textTertiary: '#8C9B95',
 
   accent: '#D9B583',
   accentSoft: '#2D271E',

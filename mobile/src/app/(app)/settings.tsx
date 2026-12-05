@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import * as LocalAuthentication from 'expo-local-authentication';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, View } from 'react-native';
@@ -12,30 +13,56 @@ import { Card } from '@/components/ui/card';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { Avatar, Divider, Pill } from '@/components/ui/misc';
 import { SegmentedControl } from '@/components/ui/segmented-control';
+import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
-import { useChangePassword, useDeleteAccount, useUpdateName } from '@/features/account/api';
-import { API_URL } from '@/services/api/config';
-import { errorMessage, toApiError } from '@/services/api/errors';
-import { getPermissionState, reminderAvailability, requestPermission, type PermissionState } from '@/services/notifications/reminders';
-import { useAuth } from '@/store/auth';
+import { TimePicker } from '@/components/ui/time-picker';
+import { checkDbIntegrity } from '@/db/client';
+import { listBills } from '@/db/repositories/bills';
+import { listTasks } from '@/db/repositories/tasks';
+import { useUpdateProfile } from '@/features/account/api';
+import { errorMessage } from '@/services/api/errors';
+import {
+  exportExpensesCsvToDevice,
+  exportJsonBackupToDevice,
+  exportSqliteSnapshotToDevice,
+  pickAndValidateBackupFile,
+  restoreBackupData,
+} from '@/services/backup/service';
+import {
+  getPermissionState,
+  reminderAvailability,
+  requestPermission,
+  syncReminders,
+  type PermissionState,
+} from '@/services/notifications/reminders';
+import { queryClient } from '@/services/query-client';
+import { useProfile } from '@/store/auth';
 import { usePreferences, type ThemeMode } from '@/store/preferences';
 import { makeStyles } from '@/theme';
-import { validateName, validateNewPassword } from '@/utils/validation';
+import { diffDays, formatDayMonth, formatTime, todayString } from '@/utils/date';
+import { formatMoney } from '@/utils/money';
+import { validateName } from '@/utils/validation';
 
-type Sheet = 'name' | 'password' | 'delete' | null;
+type Sheet = 'name' | 'reminderTime' | null;
 
 export default function SettingsScreen() {
   const styles = useStyles();
-  const user = useAuth((s) => s.user);
-  const signOut = useAuth((s) => s.signOut);
+  const profile = useProfile((s) => s.profile);
+  const resetWorkspace = useProfile((s) => s.resetWorkspace);
+  const refreshProfile = useProfile((s) => s.refreshProfile);
   const themeMode = usePreferences((s) => s.themeMode);
   const setThemeMode = usePreferences((s) => s.setThemeMode);
+  const appLockEnabled = usePreferences((s) => s.appLockEnabled);
+  const setAppLockEnabled = usePreferences((s) => s.setAppLockEnabled);
+  const lastBackupAt = usePreferences((s) => s.lastBackupAt);
+  const setLastBackupAt = usePreferences((s) => s.setLastBackupAt);
   const confirm = useConfirm();
+  const toast = useToast();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [permission, setPermission] = useState<PermissionState>('undetermined');
+  const [busy, setBusy] = useState<string | null>(null);
 
-  // Re-check when returning from system settings.
   useFocusEffect(
     useCallback(() => {
       void getPermissionState().then(setPermission);
@@ -45,25 +72,153 @@ export default function SettingsScreen() {
   const enableNotifications = async () => {
     const state = await requestPermission();
     setPermission(state);
-    if (state === 'denied') void Linking.openSettings();
+    if (state === 'granted') {
+      // Immediately reconcile scheduled reminders once permission is granted.
+      const [tasksRes, bills] = await Promise.all([listTasks({ status: 'open' }), listBills('unpaid')]);
+      await syncReminders(tasksRes.data, bills, profile?.defaultReminderTime ?? '09:00');
+      toast.success('Reminders turned on');
+    } else if (state === 'denied') {
+      void Linking.openSettings();
+    }
   };
+
+  const toggleAppLock = async (next: boolean) => {
+    if (Platform.OS === 'web') {
+      toast.info('App lock is available on Android devices.');
+      return;
+    }
+    if (next) {
+      const hasHw = await LocalAuthentication.hasHardwareAsync();
+      const enrolled = await LocalAuthentication.isEnrolledAsync();
+      if (!hasHw && !enrolled) {
+        toast.warning('Set up a screen lock or fingerprint in Android settings first.');
+        return;
+      }
+      const res = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Confirm to enable App Lock',
+        disableDeviceFallback: false,
+      });
+      if (!res.success) return;
+      setAppLockEnabled(true);
+      toast.success('App lock enabled');
+    } else {
+      setAppLockEnabled(false);
+      toast.info('App lock turned off');
+    }
+  };
+
+  const runBackupJson = async () => {
+    setBusy('json');
+    try {
+      await exportJsonBackupToDevice();
+      setLastBackupAt(new Date().toISOString());
+      toast.success('Backup exported');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runBackupSqlite = async () => {
+    setBusy('db');
+    try {
+      await exportSqliteSnapshotToDevice();
+      setLastBackupAt(new Date().toISOString());
+      toast.success('Database snapshot exported');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runExportCsv = async () => {
+    setBusy('csv');
+    try {
+      await exportExpensesCsvToDevice();
+      toast.success('Expenses CSV exported');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runRestore = async () => {
+    setBusy('restore');
+    try {
+      const parsed = await pickAndValidateBackupFile();
+      if (!parsed) return;
+      const { counts, totalExpenseMinor } = parsed.backup.manifest;
+      const summary = [
+        `${counts.tasks} tasks, ${counts.expenses} expenses (${formatMoney(totalExpenseMinor)}), ${counts.bills} bills, ${counts.groceryLists} grocery lists, ${counts.notes} notes.`,
+        parsed.warnings.length ? `${parsed.warnings.length} minor reference warning(s) auto-cleaned.` : '',
+        'This replaces your current local data atomically.',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const ok = await confirm({
+        title: 'Restore this backup?',
+        message: summary,
+        confirmLabel: 'Restore',
+        destructive: true,
+      });
+      if (!ok) return;
+
+      await restoreBackupData(parsed.backup);
+      await refreshProfile();
+      await queryClient.invalidateQueries();
+      toast.success('Backup restored cleanly');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runIntegrityCheck = async () => {
+    setBusy('check');
+    try {
+      const res = await checkDbIntegrity();
+      if (res.ok) toast.success('Database integrity check passed (OK)');
+      else toast.error(`Database check reported: ${res.detail}`);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const backupAgeDays = lastBackupAt ? diffDays(lastBackupAt.slice(0, 10), todayString()) : null;
+  const backupStatusText = !lastBackupAt
+    ? 'Never backed up'
+    : backupAgeDays === 0
+      ? 'Backed up today'
+      : `Last backup ${formatDayMonth(lastBackupAt.slice(0, 10))}`;
 
   return (
     <Screen header={<StackHeader title="Settings" />}>
       <Card style={styles.profile}>
-        <Avatar name={user?.name ?? '?'} size={56} />
+        <Avatar name={profile?.name ?? '?'} size={56} />
         <View style={styles.flex}>
-          <Text variant="headline">{user?.name}</Text>
+          <Text variant="headline">{profile?.name}</Text>
           <Text variant="callout" tone="textSecondary">
-            {user?.email}
+            Stored locally on this device · Offline ready
           </Text>
         </View>
       </Card>
 
-      <Group title="Account">
-        <Row icon="user" label="Name" value={user?.name} onPress={() => setSheet('name')} />
+      <Group title="Personal">
+        <Row icon="user" label="Name" value={profile?.name} onPress={() => setSheet('name')} />
         <Divider inset={52} />
-        <Row icon="lock" label="Change password" onPress={() => setSheet('password')} />
+        <Row
+          icon="clock"
+          label="Morning reminder time"
+          value={formatTime(profile?.defaultReminderTime ?? '09:00')}
+          onPress={() => setSheet('reminderTime')}
+        />
       </Group>
 
       <Group title="Reminders">
@@ -76,20 +231,58 @@ export default function SettingsScreen() {
             ) : permission === 'unsupported' ? (
               <Pill label={reminderAvailability === 'expo-go' ? 'Installed app only' : 'Phone only'} />
             ) : (
-              <Button label={permission === 'denied' ? 'Open settings' : 'Turn on'} variant="secondary" onPress={enableNotifications} />
+              <Button label={permission === 'denied' ? 'Open settings' : 'Turn on'} variant="secondary" onPress={() => void enableNotifications()} />
             )
           }
         />
+        {Platform.OS === 'android' && permission === 'granted' ? (
+          <>
+            <Divider inset={52} />
+            <Row icon="sliders" label="Android notification settings" onPress={() => void Linking.openSettings()} />
+            <Text variant="caption" tone="textSecondary" style={styles.hint}>
+              For exact on-time alarms on Android 14+, allow “Alarms & reminders” and set battery usage to “Unrestricted”.
+            </Text>
+          </>
+        ) : null}
         {reminderAvailability === 'expo-go' ? (
           <Text variant="caption" tone="textSecondary" style={styles.hint}>
-            Expo Go can’t show reminders. They work in the installed LifeMate app (APK).
+            Expo Go can’t show reminders. They work in the installed LifeMate APK.
           </Text>
         ) : null}
-        {Platform.OS === 'android' && permission === 'granted' ? (
-          <Text variant="caption" tone="textSecondary" style={styles.hint}>
-            If reminders arrive late, set LifeMate’s battery usage to “Unrestricted” in Android settings.
-          </Text>
-        ) : null}
+      </Group>
+
+      <Group title="Privacy">
+        <Row
+          icon="lock"
+          label="Biometric / PIN app lock"
+          trailing={<Switch value={appLockEnabled} onValueChange={(v) => void toggleAppLock(v)} accessibilityLabel="Biometric or PIN app lock" />}
+        />
+        <Text variant="caption" tone="textSecondary" style={styles.hint}>
+          Locks LifeMate when opened or after 1 minute in the background.
+        </Text>
+      </Group>
+
+      <Group title="Data & Backup">
+        <Row
+          icon="shield"
+          label="Backup status"
+          trailing={
+            <Pill
+              label={backupStatusText}
+              tone={!lastBackupAt || (backupAgeDays ?? 0) >= 30 ? 'warning' : 'success'}
+            />
+          }
+        />
+        <Divider inset={52} />
+        <Row icon="download" label="Export backup (JSON)" value={busy === 'json' ? 'Exporting…' : undefined} onPress={() => !busy && void runBackupJson()} />
+        <Divider inset={52} />
+        <Row icon="database" label="Export SQLite snapshot (.db)" value={busy === 'db' ? 'Saving…' : undefined} onPress={() => !busy && void runBackupSqlite()} />
+        <Divider inset={52} />
+        <Row icon="upload" label="Restore from backup" value={busy === 'restore' ? 'Reading…' : undefined} onPress={() => !busy && void runRestore()} />
+        <Divider inset={52} />
+        <Row icon="file-text" label="Export expenses (CSV)" value={busy === 'csv' ? 'Exporting…' : undefined} onPress={() => !busy && void runExportCsv()} />
+        <Divider inset={52} />
+        <Row icon="check-circle" label="Verify database integrity" value={busy === 'check' ? 'Checking…' : undefined} onPress={() => !busy && void runIntegrityCheck()} />
       </Group>
 
       <Group title="Appearance">
@@ -115,31 +308,34 @@ export default function SettingsScreen() {
 
       <Group title="About">
         <Row icon="info" label="Version" value={Constants.expoConfig?.version ?? '1.0.0'} />
-        {__DEV__ ? (
-          <>
-            <Divider inset={52} />
-            <Row icon="server" label="API" value={API_URL.replace(/^https?:\/\//, '')} />
-          </>
-        ) : null}
+        <Divider inset={52} />
+        <Row icon="hard-drive" label="Storage engine" value="Local SQLite (WAL)" />
       </Group>
 
       <View style={styles.actions}>
         <Button
-          label="Sign out"
-          variant="secondary"
-          icon="log-out"
+          label="Reset all local data"
+          variant="ghost"
+          icon="trash-2"
           fullWidth
           onPress={async () => {
-            if (await confirm({ title: 'Sign out?', message: 'Your data stays safe in your account.', confirmLabel: 'Sign out' })) void signOut();
+            const ok = await confirm({
+              title: 'Erase all local data?',
+              message: 'This permanently deletes all tasks, expenses, budgets, bills, lists, and notes on this device. Export a backup first if you want to keep them.',
+              confirmLabel: 'Erase everything',
+              destructive: true,
+            });
+            if (ok) void resetWorkspace();
           }}
-          testID="settings-sign-out"
         />
-        <Button label="Delete account" variant="ghost" fullWidth onPress={() => setSheet('delete')} />
       </View>
 
-      <NameSheet visible={sheet === 'name'} onClose={() => setSheet(null)} current={user?.name ?? ''} />
-      <PasswordSheet visible={sheet === 'password'} onClose={() => setSheet(null)} />
-      <DeleteSheet visible={sheet === 'delete'} onClose={() => setSheet(null)} />
+      <NameSheet visible={sheet === 'name'} onClose={() => setSheet(null)} current={profile?.name ?? ''} />
+      <ReminderTimeSheet
+        visible={sheet === 'reminderTime'}
+        onClose={() => setSheet(null)}
+        current={profile?.defaultReminderTime ?? '09:00'}
+      />
     </Screen>
   );
 }
@@ -184,9 +380,6 @@ function Row({ icon, label, value, onPress, trailing }: { icon: IconName; label:
   );
 }
 
-// Sheet bodies are separate components so their state (including typed
-// passwords) is discarded whenever the sheet closes.
-
 function NameSheet({ visible, onClose, current }: { visible: boolean; onClose: () => void; current: string }) {
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Your name">
@@ -197,7 +390,7 @@ function NameSheet({ visible, onClose, current }: { visible: boolean; onClose: (
 
 function NameForm({ onClose, current }: { onClose: () => void; current: string }) {
   const styles = useStyles();
-  const update = useUpdateName();
+  const update = useUpdateProfile();
   const toast = useToast();
   const [name, setName] = useState(current);
   const [error, setError] = useState<string>();
@@ -212,92 +405,58 @@ function NameForm({ onClose, current }: { onClose: () => void; current: string }
         onPress={() => {
           const problem = validateName(name);
           if (problem) return setError(problem);
-          update.mutate(name.trim(), {
-            onSuccess: () => {
-              toast.success('Name updated');
-              onClose();
+          update.mutate(
+            { name: name.trim() },
+            {
+              onSuccess: () => {
+                toast.success('Name updated');
+                onClose();
+              },
+              onError: (err) => setError(errorMessage(err)),
             },
-            onError: (err) => setError(errorMessage(err)),
-          });
+          );
         }}
       />
     </View>
   );
 }
 
-function PasswordSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+function ReminderTimeSheet({ visible, onClose, current }: { visible: boolean; onClose: () => void; current: string }) {
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Change password">
-      <PasswordForm onClose={onClose} />
+    <BottomSheet visible={visible} onClose={onClose} title="Morning reminder time">
+      <ReminderTimeForm onClose={onClose} current={current} />
     </BottomSheet>
   );
 }
 
-function PasswordForm({ onClose }: { onClose: () => void }) {
+function ReminderTimeForm({ onClose, current }: { onClose: () => void; current: string }) {
   const styles = useStyles();
-  const change = useChangePassword();
+  const update = useUpdateProfile();
   const toast = useToast();
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [errors, setErrors] = useState<{ current?: string; next?: string }>({});
-
-  const submit = () => {
-    const e = { current: current ? undefined : 'Enter your current password', next: validateNewPassword(next) };
-    setErrors(e);
-    if (e.current || e.next) return;
-    change.mutate(
-      { currentPassword: current, newPassword: next },
-      {
-        onSuccess: () => {
-          toast.success('Password changed. Other devices were signed out.');
-          onClose();
-        },
-        onError: (err) => {
-          const apiErr = toApiError(err);
-          setErrors(apiErr.code === 'INVALID_CREDENTIALS' ? { current: apiErr.message } : { next: apiErr.message });
-        },
-      },
-    );
-  };
-
+  const [time, setTime] = useState(current);
   return (
     <View style={styles.sheet}>
-      <TextField label="Current password" value={current} onChangeText={setCurrent} error={errors.current} secureToggle autoComplete="current-password" />
-      <TextField label="New password" value={next} onChangeText={setNext} error={errors.next} secureToggle helper="At least 8 characters, with a letter and a number." autoComplete="new-password" />
-      <Button label="Change password" size="lg" fullWidth onPress={submit} loading={change.isPending} />
-    </View>
-  );
-}
-
-function DeleteSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  return (
-    <BottomSheet visible={visible} onClose={onClose} title="Delete account">
-      <DeleteForm />
-    </BottomSheet>
-  );
-}
-
-function DeleteForm() {
-  const styles = useStyles();
-  const remove = useDeleteAccount();
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string>();
-  return (
-    <View style={styles.sheet}>
-      <Text variant="body" tone="textSecondary">
-        This permanently deletes your account and all your tasks, expenses, budgets, bills, lists and notes. It can’t be undone.
+      <Text variant="callout" tone="textSecondary">
+        Used for bill alerts and tasks that have a due date without a specific time.
       </Text>
-      <TextField label="Confirm with your password" value={password} onChangeText={setPassword} error={error} secureToggle />
+      <TimePicker value={time} onChange={(next) => setTime(next ?? '09:00')} />
       <Button
-        label="Delete my account"
-        variant="danger"
+        label="Save time"
         size="lg"
         fullWidth
-        loading={remove.isPending}
-        onPress={() => {
-          if (!password) return setError('Enter your password');
-          remove.mutate(password, { onError: (err) => setError(errorMessage(err)) });
-        }}
+        loading={update.isPending}
+        onPress={() =>
+          update.mutate(
+            { defaultReminderTime: time },
+            {
+              onSuccess: () => {
+                toast.success('Reminder time updated');
+                onClose();
+              },
+              onError: (err) => toast.error(errorMessage(err)),
+            },
+          )
+        }
       />
     </View>
   );
@@ -310,7 +469,7 @@ const useStyles = makeStyles((t) => ({
   groupTitle: { marginBottom: t.space.sm, marginLeft: t.space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.lg, paddingVertical: t.space.md, minHeight: 56 },
   rowIcon: { width: 28, alignItems: 'center' },
-  value: { maxWidth: '50%' },
+  value: { maxWidth: '48%' },
   padded: { padding: t.space.md },
   hint: { paddingHorizontal: t.space.lg, paddingBottom: t.space.md },
   actions: { marginTop: t.space.xxxl, gap: t.space.sm },

@@ -23,7 +23,14 @@ export function useTaskActions() {
               task.recurrence !== 'none' && updated.dueDate
                 ? `Done. Next: ${relativeDayLabel(updated.dueDate)}`
                 : 'Task completed';
-            toast.success(message, { label: 'Undo', onPress: () => toggle.mutate({ task: updated, complete: false }) });
+            toast.success(message, {
+              label: 'Undo',
+              onPress: () =>
+                toggle.mutate(
+                  { task: updated, complete: false },
+                  { onError: (err) => toast.error(errorMessage(err)) },
+                ),
+            });
           },
           onError: (err) => toast.error(errorMessage(err)),
         },

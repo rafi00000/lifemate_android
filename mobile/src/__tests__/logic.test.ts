@@ -1,5 +1,5 @@
 import { sectionBills } from '@/features/bills/sections';
-import { parseQuickItem } from '@/features/groceries/parse-item';
+import { parsePastedGroceryText, parseQuickItem } from '@/features/groceries/parse-item';
 import { groupByDay } from '@/features/money/group-by-day';
 import { compareTasks, groupTasks, taskCounts } from '@/features/tasks/grouping';
 import type { Bill, Expense, Task } from '@/types/api';
@@ -79,10 +79,22 @@ describe('quick grocery input', () => {
     ['rice 2kg', { name: 'rice', quantity: 2, unit: 'kg' }],
     ['eggs x12', { name: 'eggs', quantity: 12, unit: '' }],
     ['1.5 L milk', { name: 'milk', quantity: 1.5, unit: 'L' }],
+    ['500 ml milk', { name: 'milk', quantity: 500, unit: 'ml' }],
     ['Masoor dal', { name: 'Masoor dal', quantity: 1, unit: '' }],
     ['  7up   ', { name: '7up', quantity: 1, unit: '' }],
+    ['Omega 3', { name: 'Omega 3', quantity: 1, unit: '' }],
+    ['0 kg rice', { name: '0 kg rice', quantity: 1, unit: '' }],
   ])('parses %s', (input, expected) => {
     expect(parseQuickItem(input)).toEqual(expected);
+  });
+
+  it('parses multi-line pasted checklists cleanly', () => {
+    const parsed = parsePastedGroceryText('- 2 kg rice\n* 500 ml milk\n\nEggs x12');
+    expect(parsed).toEqual([
+      { name: 'rice', quantity: 2, unit: 'kg' },
+      { name: 'milk', quantity: 500, unit: 'ml' },
+      { name: 'Eggs', quantity: 12, unit: '' },
+    ]);
   });
 });
 

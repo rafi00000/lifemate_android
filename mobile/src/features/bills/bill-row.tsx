@@ -8,7 +8,7 @@ import { Text } from '@/components/ui/text';
 import { CATEGORY_META } from '@/constants/categories';
 import { enterFade, exitFade, layoutTransition, makeStyles } from '@/theme';
 import type { Bill, BillRecurrence } from '@/types/api';
-import { diffDays, dueLabel, todayString } from '@/utils/date';
+import { diffDays, dueLabel, formatDayMonth, todayString } from '@/utils/date';
 import { formatMoney } from '@/utils/money';
 
 export const BILL_RECURRENCE_LABEL: Record<BillRecurrence, string> = {
@@ -20,19 +20,21 @@ export const BILL_RECURRENCE_LABEL: Record<BillRecurrence, string> = {
 
 interface BillRowProps {
   bill: Bill;
+  today?: string;
   onPress: (bill: Bill) => void;
   onPay?: (bill: Bill) => void;
   compact?: boolean;
 }
 
-export const BillRow = memo(function BillRow({ bill, onPress, onPay, compact }: BillRowProps) {
+export const BillRow = memo(function BillRow({ bill, today = todayString(), onPress, onPay, compact }: BillRowProps) {
   const styles = useStyles();
-  const today = todayString();
   const days = diffDays(today, bill.dueDate);
   const overdue = !bill.isPaid && days < 0;
   const soon = !bill.isPaid && days >= 0 && days <= 3;
   const meta = CATEGORY_META[bill.category];
-  const label = bill.isPaid ? `Paid${bill.lastPayment ? ` on ${bill.lastPayment.paidOn}` : ''}` : dueLabel(bill.dueDate, today);
+  const label = bill.isPaid
+    ? `Paid${bill.lastPayment ? ` on ${formatDayMonth(bill.lastPayment.paidOn, today)}` : ''}`
+    : dueLabel(bill.dueDate, today);
 
   return (
     <Animated.View entering={enterFade} exiting={exitFade} layout={layoutTransition}>
@@ -65,6 +67,7 @@ export const BillRow = memo(function BillRow({ bill, onPress, onPay, compact }: 
           <PressableScale
             onPress={() => onPay(bill)}
             pressedScale={0.92}
+            hitSlop={6}
             accessibilityLabel={`Mark ${bill.name} as paid`}
             style={[styles.pay, overdue && styles.payUrgent]}
             testID={`bill-pay-${bill.id}`}>

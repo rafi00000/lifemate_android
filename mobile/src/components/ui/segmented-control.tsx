@@ -37,6 +37,7 @@ export function SegmentedControl<T extends string>({ options, value, onChange, a
           <Pressable
             key={o.value}
             style={styles.segment}
+            hitSlop={6}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             accessibilityLabel={o.count != null ? `${o.label}, ${o.count}` : o.label}

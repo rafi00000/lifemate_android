@@ -1,31 +1,26 @@
 import { useMutation } from '@tanstack/react-query';
-import { api } from '@/services/api/client';
-import { getSecureItem, SECURE_KEYS } from '@/services/storage/secure-storage';
-import { useAuth } from '@/store/auth';
-import type { User } from '@/types/api';
+import { seedSampleWorkspace, updateProfile } from '@/db/repositories/profile';
+import { queryClient } from '@/services/query-client';
+import { useProfile } from '@/store/auth';
+
+export function useUpdateProfile() {
+  return useMutation({
+    mutationFn: (patch: { name?: string; currency?: string; defaultReminderTime?: string }) =>
+      updateProfile(patch),
+    onSuccess: (profile) => useProfile.getState().setProfile(profile),
+  });
+}
 
 export function useUpdateName() {
   return useMutation({
-    mutationFn: (name: string) => api.patch<User>('/users/me', { name }),
-    onSuccess: (user) => useAuth.getState().setUser(user),
+    mutationFn: (name: string) => updateProfile({ name }),
+    onSuccess: (profile) => useProfile.getState().setProfile(profile),
   });
 }
 
-export function useChangePassword() {
+export function useSeedSampleData() {
   return useMutation({
-    mutationFn: async (input: { currentPassword: string; newPassword: string }) => {
-      // Sending our refresh token keeps this device signed in while every
-      // other device is signed out.
-      const refreshToken = (await getSecureItem(SECURE_KEYS.refreshToken)) ?? undefined;
-      return api.post<{ accessToken: string }>('/users/me/password', { ...input, refreshToken });
-    },
-    onSuccess: ({ accessToken }) => useAuth.getState().setAccessToken(accessToken),
-  });
-}
-
-export function useDeleteAccount() {
-  return useMutation({
-    mutationFn: (password: string) => api.delete('/users/me', { password }),
-    onSuccess: () => useAuth.getState().signOut(),
+    mutationFn: () => seedSampleWorkspace(),
+    onSuccess: () => queryClient.invalidateQueries(),
   });
 }

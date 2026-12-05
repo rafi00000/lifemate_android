@@ -1,132 +1,124 @@
 import { useState } from 'react';
-import { View } from 'react-native';
-import { useConfirm } from '@/components/feedback/dialog';
+import { Share, View } from 'react-native';
 import { useToast } from '@/components/feedback/toast';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
-import { IconButton } from '@/components/ui/icon-button';
-import { Avatar, Pill } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { errorMessage } from '@/services/api/errors';
-import { useAuth } from '@/store/auth';
 import { makeStyles } from '@/theme';
-import type { GroceryListDetail, Person } from '@/types/api';
-import { validateEmail } from '@/utils/validation';
-import { useRemoveMember, useShareList } from './api';
+import type { GroceryListDetail } from '@/types/api';
+import { useAddItemsBatch } from './api';
+import { quantityLabel } from './item-row';
+import { parsePastedGroceryText } from './parse-item';
 
 interface ShareSheetProps {
   list: GroceryListDetail;
   visible: boolean;
   onClose: () => void;
-  onLeft: () => void;
 }
 
-/** Share a list with other LifeMate users by email (owner), or leave it (member). */
-export function ShareSheet({ list, visible, onClose, onLeft }: ShareSheetProps) {
+/**
+ * Offline-first list sharing: export as a clean plain-text checklist via the
+ * native Share Sheet (WhatsApp, SMS, Notes), or paste a checklist from someone
+ * else to import multiple items in one tap.
+ */
+export function ShareSheet({ list, visible, onClose }: ShareSheetProps) {
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="Share list">
-      <SharePanel list={list} onClose={onClose} onLeft={onLeft} />
+    <BottomSheet visible={visible} onClose={onClose} title="Share & import">
+      <SharePanel list={list} onClose={onClose} />
     </BottomSheet>
   );
 }
 
-function SharePanel({ list, onClose, onLeft }: Omit<ShareSheetProps, 'visible'>) {
+function formatListText(list: GroceryListDetail): string {
+  const pending = list.items.filter((i) => !i.purchased);
+  const bought = list.items.filter((i) => i.purchased);
+  const lines = [`${list.name}`];
+  for (const item of pending) {
+    const qty = quantityLabel(item);
+    lines.push(`- ${qty ? `${qty} ` : ''}${item.name}`);
+  }
+  if (bought.length > 0) {
+    lines.push('', 'Already in cart:');
+    for (const item of bought) {
+      const qty = quantityLabel(item);
+      lines.push(`✓ ${qty ? `${qty} ` : ''}${item.name}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function SharePanel({ list, onClose }: Omit<ShareSheetProps, 'visible'>) {
   const styles = useStyles();
-  const me = useAuth((s) => s.user);
-  const share = useShareList(list.id);
-  const removeMember = useRemoveMember(list.id);
-  const confirm = useConfirm();
+  const addBatch = useAddItemsBatch(list.id);
   const toast = useToast();
-  const [email, setEmail] = useState('');
+  const [pasted, setPasted] = useState('');
   const [error, setError] = useState<string>();
 
-  const invite = () => {
-    const problem = validateEmail(email);
-    if (problem) return setError(problem);
-    share.mutate(email.trim().toLowerCase(), {
-      onSuccess: () => {
-        setEmail('');
-        setError(undefined);
-        toast.success('List shared');
+  const shareText = async () => {
+    try {
+      await Share.share({ title: list.name, message: formatListText(list) });
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  const importLines = () => {
+    const parsed = parsePastedGroceryText(pasted);
+    if (parsed.length === 0) return setError('Paste at least one item (one per line).');
+    setError(undefined);
+    addBatch.mutate(parsed, {
+      onSuccess: (count) => {
+        setPasted('');
+        toast.success(`Added ${count} item${count === 1 ? '' : 's'}`);
+        onClose();
       },
       onError: (err) => setError(errorMessage(err)),
     });
   };
 
-  const remove = async (person: Person) => {
-    const leaving = person.id === me?.id;
-    const ok = await confirm({
-      title: leaving ? 'Leave this list?' : `Remove ${person.name}?`,
-      message: leaving ? 'You won’t see it anymore unless the owner shares it again.' : 'They will no longer see or edit this list.',
-      confirmLabel: leaving ? 'Leave' : 'Remove',
-      destructive: true,
-    });
-    if (!ok) return;
-    removeMember.mutate(person.id, {
-      onSuccess: () => {
-        if (leaving) {
-          onClose();
-          onLeft();
-        } else toast.success(`${person.name} removed`);
-      },
-      onError: (err) => toast.error(errorMessage(err)),
-    });
-  };
-
-  const people: (Person & { role: 'Owner' | 'Member' })[] = [
-    { ...list.owner, role: 'Owner' },
-    ...list.members.map((m) => ({ ...m, role: 'Member' as const })),
-  ];
-
   return (
     <View style={styles.body}>
-        <Text variant="callout" tone="textSecondary">
-          Everyone here can add and tick items. Changes appear on their phones within seconds of opening the list.
-        </Text>
-        {people.map((p) => (
-          <View key={p.id} style={styles.person}>
-            <Avatar name={p.name} size={36} />
-            <View style={styles.flex}>
-              <Text variant="bodyMedium">
-                {p.name}
-                {p.id === me?.id ? ' (you)' : ''}
-              </Text>
-              <Text variant="caption" tone="textSecondary" numberOfLines={1}>
-                {p.email}
-              </Text>
-            </View>
-            {p.role === 'Owner' ? (
-              <Pill label="Owner" tone="primary" />
-            ) : list.isOwner || p.id === me?.id ? (
-              <IconButton icon={p.id === me?.id ? 'log-out' : 'user-x'} label={p.id === me?.id ? 'Leave list' : `Remove ${p.name}`} tone="textSecondary" onPress={() => remove(p)} />
-            ) : null}
-          </View>
-        ))}
-        {list.isOwner ? (
-          <View style={styles.invite}>
-            <TextField
-              label="Invite by email"
-              value={email}
-              onChangeText={setEmail}
-              placeholder="their LifeMate email"
-              autoCapitalize="none"
-              keyboardType="email-address"
-              error={error}
-              helper="They need a LifeMate account."
-              returnKeyType="send"
-              onSubmitEditing={invite}
-            />
-            <Button label="Share" icon="user-plus" onPress={invite} loading={share.isPending} fullWidth />
-          </View>
-        ) : null}
+      <Text variant="callout" tone="textSecondary">
+        Send this checklist via WhatsApp, SMS, or any app—no account or server needed.
+      </Text>
+      <Button
+        label="Share checklist"
+        icon="share-2"
+        size="lg"
+        fullWidth
+        disabled={list.items.length === 0}
+        onPress={() => void shareText()}
+      />
+      <View style={styles.divider} />
+      <TextField
+        label="Paste items to add"
+        value={pasted}
+        onChangeText={(v) => {
+          setPasted(v);
+          if (error) setError(undefined);
+        }}
+        placeholder={'2 kg rice\n1 dozen eggs\n500 ml milk'}
+        multiline
+        numberOfLines={4}
+        error={error}
+        helper="One item per line. Quantities and units are detected automatically."
+      />
+      <Button
+        label="Import items"
+        variant="secondary"
+        icon="download"
+        fullWidth
+        loading={addBatch.isPending}
+        disabled={!pasted.trim()}
+        onPress={importLines}
+      />
     </View>
   );
 }
 
 const useStyles = makeStyles((t) => ({
-  body: { gap: t.space.lg, paddingBottom: t.space.xs },
-  flex: { flex: 1 },
-  person: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  invite: { gap: t.space.md, marginTop: t.space.xs },
+  body: { gap: t.space.md, paddingBottom: t.space.xs },
+  divider: { height: 1, backgroundColor: t.colors.border, marginVertical: t.space.xs },
 }));

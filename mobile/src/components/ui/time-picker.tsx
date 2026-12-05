@@ -42,11 +42,11 @@ export function TimePicker({ value, onChange }: TimePickerProps) {
       {value ? (
         <View style={styles.stepper}>
           <View style={styles.unit}>
-            <IconButton icon="minus" label="Earlier by an hour" variant="soft" size={36} onPress={() => set(h - 1, m)} />
+            <IconButton icon="minus" label="Earlier by an hour" size={36} onPress={() => set(h - 1, m)} style={styles.stepBtn} />
             <Text variant="amountL" style={styles.value} accessibilityLabel={`Time ${formatTime(value)}`}>
               {formatTime(value)}
             </Text>
-            <IconButton icon="plus" label="Later by an hour" variant="soft" size={36} onPress={() => set(h + 1, m)} />
+            <IconButton icon="plus" label="Later by an hour" size={36} onPress={() => set(h + 1, m)} style={styles.stepBtn} />
           </View>
           <View style={styles.minutes}>
             <IconButton icon="chevron-left" label="5 minutes earlier" size={32} onPress={() => set(m - 5 < 0 ? h - 1 : h, m - 5)} />
@@ -71,6 +71,7 @@ const useStyles = makeStyles((t) => ({
     gap: t.space.xs,
   },
   unit: { flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
+  stepBtn: { backgroundColor: t.colors.surface },
   value: { minWidth: 120, textAlign: 'center' },
   minutes: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
 }));

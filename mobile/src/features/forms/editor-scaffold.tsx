@@ -28,7 +28,7 @@ export function EditorScaffold({ title, headerRight, children, footer }: EditorS
         showsVerticalScrollIndicator={false}>
         {children}
       </ScrollView>
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>{footer}</View>
+      {footer ? <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>{footer}</View> : null}
     </KeyboardAvoidingView>
   );
 }

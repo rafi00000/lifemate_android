@@ -17,28 +17,28 @@ export interface PressableScaleProps extends Omit<PressableProps, 'style' | 'chi
  * feedback is immediate even while JS is busy (e.g. a request in flight).
  */
 export const PressableScale = forwardRef<View, PressableScaleProps>(function PressableScale(
-  { style, children, pressedScale = 0.97, onPressIn, onPressOut, disabled, ...rest },
+  { style, children, pressedScale = 0.97, onPressIn, onPressOut, disabled, accessibilityState, ...rest },
   ref,
 ) {
   const scale = useSharedValue(1);
-  const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
 
   return (
     <AnimatedPressable
       ref={ref}
       accessibilityRole="button"
       disabled={disabled}
-      accessibilityState={{ disabled: !!disabled }}
       onPressIn={(e) => {
-        scale.value = withSpring(pressedScale, spring.press);
+        scale.set(withSpring(pressedScale, spring.press));
         onPressIn?.(e);
       }}
       onPressOut={(e) => {
-        scale.value = withSpring(1, spring.press);
+        scale.set(withSpring(1, spring.press));
         onPressOut?.(e);
       }}
       style={[style, animatedStyle]}
-      {...rest}>
+      {...rest}
+      accessibilityState={{ disabled: !!disabled, ...accessibilityState }}>
       {children}
     </AnimatedPressable>
   );

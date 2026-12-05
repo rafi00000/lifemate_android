@@ -1,76 +1,105 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { api, http } from '@/services/api/client';
+import * as budgetsRepo from '@/db/repositories/budgets';
+import * as expensesRepo from '@/db/repositories/expenses';
 import { qk } from '@/services/query-client';
-import type { BudgetAlert, BudgetPlan, Expense, ExpenseInput, MonthSummary, Paged } from '@/types/api';
+import type { BudgetPlan, ExpenseCategory, ExpenseInput } from '@/types/api';
+import { monthKey } from '@/utils/date';
 
 export function useMonthSummary(month: string) {
   return useQuery({
     queryKey: qk.summary(month),
-    queryFn: () => api.get<MonthSummary>('/expenses/summary', { params: { month } }),
-    placeholderData: (prev) => prev, // keep the previous month visible while switching
+    queryFn: () => expensesRepo.getMonthSummary(month),
+    placeholderData: (prev) => prev,
   });
 }
 
-export function useMonthExpenses(month: string) {
+export function useMonthExpenses(month: string, filters?: { category?: ExpenseCategory; search?: string }) {
+  const key = filters ? `${filters.category ?? ''}|${filters.search ?? ''}` : '';
   return useInfiniteQuery({
-    queryKey: qk.expenses(month),
+    queryKey: qk.expenses(month, key),
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) =>
-      api.getRaw<Paged<Expense>>('/expenses', { params: { month, limit: 50, cursor: pageParam ?? undefined } }),
+      expensesRepo.listExpenses({
+        month,
+        category: filters?.category,
+        search: filters?.search,
+        limit: 50,
+        cursor: pageParam ?? undefined,
+      }),
     getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+export function useExpense(id: string | undefined) {
+  return useQuery({
+    queryKey: qk.expense(id ?? 'new'),
+    enabled: !!id,
+    queryFn: () => expensesRepo.getExpense(id!),
+  });
+}
+
+export function useBillPayments(billId: string | undefined) {
+  return useQuery({
+    queryKey: qk.billPayments(billId ?? 'new'),
+    enabled: !!billId,
+    queryFn: () => expensesRepo.listBillPayments(billId!),
   });
 }
 
 export function useBudget(month: string) {
   return useQuery({
     queryKey: qk.budget(month),
-    queryFn: () => api.get<BudgetPlan>(`/budgets/${month}`),
+    queryFn: () => budgetsRepo.getBudgetPlan(month),
   });
 }
 
-/** Anything that changes spending refreshes every view that shows money. */
-export const invalidateMoney = (qc: QueryClient) =>
+/** Surgical invalidation for spending changes; optionally scoped to one month. */
+export const invalidateMoney = (qc: QueryClient, month?: string) =>
   Promise.all([
-    qc.invalidateQueries({ queryKey: qk.expensesAll }),
-    qc.invalidateQueries({ queryKey: qk.summaryAll }),
-    qc.invalidateQueries({ queryKey: qk.budgetAll }),
+    qc.invalidateQueries({ queryKey: month ? ['expenses', month] : qk.expensesAll }),
+    qc.invalidateQueries({ queryKey: month ? qk.summary(month) : qk.summaryAll }),
     qc.invalidateQueries({ queryKey: qk.dashboardAll }),
   ]);
 
 export function useCreateExpense() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: ExpenseInput) => {
-      const res = await http.post<{ data: Expense; alerts: BudgetAlert[] }>('/expenses', input);
-      return res.data;
-    },
-    onSuccess: () => invalidateMoney(qc),
+    mutationFn: (input: ExpenseInput) => expensesRepo.createExpense(input),
+    onSuccess: ({ data }) => invalidateMoney(qc, monthKey(data.date)),
   });
 }
 
 export function useUpdateExpense() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: Partial<ExpenseInput> }) => api.patch<Expense>(`/expenses/${id}`, input),
-    onSuccess: () => invalidateMoney(qc),
+    mutationFn: ({ id, input }: { id: string; input: Partial<ExpenseInput> }) => expensesRepo.updateExpense(id, input),
+    onSuccess: ({ data }) => {
+      qc.setQueryData(qk.expense(data.id), data);
+      return invalidateMoney(qc);
+    },
   });
 }
 
 export function useDeleteExpense() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.delete(`/expenses/${id}`),
-    onSuccess: () => invalidateMoney(qc),
+    mutationFn: (id: string) => expensesRepo.deleteExpense(id),
+    onSuccess: (_d, id) => {
+      qc.removeQueries({ queryKey: qk.expense(id) });
+      return Promise.all([invalidateMoney(qc), qc.invalidateQueries({ queryKey: qk.billsAll })]);
+    },
   });
 }
 
 export function useSaveBudget(month: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: Pick<BudgetPlan, 'overall' | 'categories'>) => api.put<BudgetPlan>(`/budgets/${month}`, input),
-    onSuccess: (plan) => {
-      qc.setQueryData(qk.budget(month), plan);
-      void invalidateMoney(qc);
-    },
+    mutationFn: (input: Pick<BudgetPlan, 'overall' | 'categories'>) => budgetsRepo.saveBudgetPlan(month, input),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: qk.budgetAll }),
+        qc.invalidateQueries({ queryKey: qk.summaryAll }),
+        qc.invalidateQueries({ queryKey: qk.dashboardAll }),
+      ]),
   });
 }

@@ -11,14 +11,17 @@ import { IconButton } from '@/components/ui/icon-button';
 import { TextField } from '@/components/ui/text-field';
 import { TimePicker } from '@/components/ui/time-picker';
 import { EditorScaffold } from '@/features/forms/editor-scaffold';
+import { FormError } from '@/features/forms/form-error';
 import { FormSection } from '@/features/forms/form-section';
 import { useEnsureNotificationPermission } from '@/features/reminders/use-ensure-permission';
 import { useCreateTask, useDeleteTask, useTask, useUpdateTask } from '@/features/tasks/api';
 import { REMINDER_OPTIONS } from '@/features/tasks/task-meta';
-import { errorMessage, toApiError } from '@/services/api/errors';
+import { errorMessage } from '@/services/api/errors';
+import { useProfile } from '@/store/auth';
 import type { Priority, Task, TaskInput, TaskRecurrence } from '@/types/api';
-import { validateRequired } from '@/utils/validation';
+import { formatTime } from '@/utils/date';
 import { goBack } from '@/utils/navigation';
+import { validateRequired } from '@/utils/validation';
 
 type Params = { id?: string; title?: string; dueDate?: string; priority?: Priority };
 
@@ -33,7 +36,7 @@ export default function TaskEditorScreen() {
       </EditorScaffold>
     );
   }
-  return <TaskForm task={existing.data} params={params} />;
+  return <TaskForm key={existing.data?.id ?? 'new'} task={existing.data} params={params} />;
 }
 
 function initialForm(task: Task | undefined, params: Params): TaskInput {
@@ -57,6 +60,7 @@ function TaskForm({ task, params }: { task?: Task; params: Params }) {
   const create = useCreateTask();
   const update = useUpdateTask();
   const remove = useDeleteTask();
+  const defaultReminderTime = useProfile((s) => s.profile?.defaultReminderTime ?? '09:00');
   const confirm = useConfirm();
   const toast = useToast();
   const ensurePermission = useEnsureNotificationPermission();
@@ -65,7 +69,6 @@ function TaskForm({ task, params }: { task?: Task; params: Params }) {
 
   const set = <K extends keyof TaskInput>(key: K, value: TaskInput[K]) => setForm((f) => ({ ...f, [key]: value }));
 
-  // Time, repeat and reminder only make sense with a date.
   const setDate = (dueDate: string | null) =>
     setForm((f) => (dueDate ? { ...f, dueDate } : { ...f, dueDate: null, dueTime: null, recurrence: 'none', reminderMinutesBefore: null }));
 
@@ -81,8 +84,7 @@ function TaskForm({ task, params }: { task?: Task; params: Params }) {
       toast.success(editing ? 'Task updated' : 'Task added');
       goBack();
     } catch (err) {
-      const apiErr = toApiError(err);
-      setErrors({ title: apiErr.fieldErrors.title, form: apiErr.message });
+      setErrors({ form: errorMessage(err) });
     }
   };
 
@@ -90,16 +92,18 @@ function TaskForm({ task, params }: { task?: Task; params: Params }) {
     if (!task) return;
     const ok = await confirm({
       title: 'Delete this task?',
-      message: 'It will be removed from all your devices.',
+      message: 'This task and its reminder will be permanently removed.',
       confirmLabel: 'Delete',
       destructive: true,
     });
     if (!ok) return;
     remove.mutate(task.id, {
-      onSuccess: () => toast.success('Task deleted'),
+      onSuccess: () => {
+        toast.success('Task deleted');
+        goBack();
+      },
       onError: (err) => toast.error(errorMessage(err)),
     });
-    goBack();
   };
 
   const reminderOptions = form.dueTime
@@ -111,11 +115,12 @@ function TaskForm({ task, params }: { task?: Task; params: Params }) {
       title={editing ? 'Edit task' : 'New task'}
       headerRight={editing ? <IconButton icon="trash-2" label="Delete task" tone="dangerText" onPress={destroy} /> : null}
       footer={<Button label={editing ? 'Save changes' : 'Add task'} size="lg" fullWidth onPress={save} loading={create.isPending || update.isPending} testID="task-save" />}>
+      <FormError message={errors.form} />
       <TextField
         label="Title"
         value={form.title}
         onChangeText={(v) => set('title', v)}
-        error={errors.title ?? errors.form}
+        error={errors.title}
         placeholder="What needs doing?"
         autoFocus={!editing && !form.title}
         maxLength={200}
@@ -133,7 +138,6 @@ function TaskForm({ task, params }: { task?: Task; params: Params }) {
                 setForm((f) => ({
                   ...f,
                   dueTime: time,
-                  // Minutes-before only applies with a time; otherwise "morning of".
                   reminderMinutesBefore: f.reminderMinutesBefore == null ? null : time ? f.reminderMinutesBefore : 0,
                 }))
               }
@@ -155,7 +159,11 @@ function TaskForm({ task, params }: { task?: Task; params: Params }) {
           <FormSection
             label="Reminder"
             icon="bell"
-            hint={form.reminderMinutesBefore != null && !form.dueTime ? 'Without a time, we’ll remind you at 9:00 AM that day.' : undefined}>
+            hint={
+              form.reminderMinutesBefore != null && !form.dueTime
+                ? `Without a time, we’ll remind you at ${formatTime(defaultReminderTime)} that day.`
+                : undefined
+            }>
             <ChipGroup
               scroll
               value={form.reminderMinutesBefore == null ? 'none' : String(form.reminderMinutesBefore)}

@@ -52,7 +52,7 @@ export function addMonths(date: string, months: number, anchorDay?: number): str
   return `${ny}-${pad(nm)}-${pad(Math.min(anchorDay ?? d, daysInMonth(ny, nm)))}`;
 }
 
-/** Mirrors the server's recurrence rule (server/src/lib/calendar.ts). */
+/** Mirrors the server's recurrence rule, advancing one period with anchor-day clamping. */
 export function nextOccurrence(date: string, rule: Recurrence, anchorDay?: number | null): string {
   switch (rule) {
     case 'daily':
@@ -66,6 +66,57 @@ export function nextOccurrence(date: string, rule: Recurrence, anchorDay?: numbe
     default:
       return date;
   }
+}
+
+/**
+ * Advances a recurring date strictly past `referenceDate` ("YYYY-MM-DD").
+ * Computes direct jumps for large gaps so overdue items years in the past
+ * never stall or exceed step caps.
+ */
+export function advancePast(
+  date: string,
+  rule: Exclude<Recurrence, 'none'>,
+  referenceDate: string,
+  anchorDay?: number | null,
+): string {
+  let current = nextOccurrence(date, rule, anchorDay);
+  if (current > referenceDate) return current;
+
+  if (rule === 'daily') {
+    const gap = diffDays(current, referenceDate);
+    return addDays(current, gap + 1);
+  }
+  if (rule === 'weekly') {
+    const gap = diffDays(current, referenceDate);
+    const weeks = Math.floor(gap / 7) + 1;
+    return addDays(current, weeks * 7);
+  }
+  const a = parseParts(current);
+  const b = parseParts(referenceDate);
+  const monthGap = (b.y - a.y) * 12 + (b.m - a.m);
+  if (rule === 'monthly') {
+    if (monthGap > 1) current = addMonths(current, monthGap - 1, anchorDay ?? undefined);
+  } else if (rule === 'yearly') {
+    const yearGap = Math.floor(monthGap / 12);
+    if (yearGap > 1) current = addMonths(current, (yearGap - 1) * 12, anchorDay ?? undefined);
+  }
+  let guard = 0;
+  while (current <= referenceDate && guard < 24) {
+    current = nextOccurrence(current, rule, anchorDay);
+    guard++;
+  }
+  return current;
+}
+
+export function monthRange(month: string): { start: string; end: string } {
+  const start = `${month}-01`;
+  return { start, end: addMonths(start, 1, 1) };
+}
+
+export function isValidDateString(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const { y, m, d } = parseParts(s);
+  return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m);
 }
 
 export function diffDays(from: string, to: string): number {

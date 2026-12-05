@@ -15,11 +15,6 @@ export interface CoreFeature {
   tips: string[];
 }
 
-/**
- * Single source of truth for "what LifeMate does and where to find it".
- * Used by the welcome tour, the tab-bar spotlight and the Help & guide screen,
- * so the three never disagree.
- */
 export const CORE_FEATURES: CoreFeature[] = [
   {
     id: 'today',
@@ -32,7 +27,7 @@ export const CORE_FEATURES: CoreFeature[] = [
     tips: [
       'The ring shows how much of today is done',
       'Quick buttons add a task, expense, bill or grocery item',
-      'Pull down to refresh from the cloud',
+      'Everything runs offline from your local database',
     ],
   },
   {
@@ -73,8 +68,8 @@ export const CORE_FEATURES: CoreFeature[] = [
     spotlight: 'Keep recurring bills here. Tap Pay when done and it moves to next month.',
     tips: [
       'Add a bill once and it repeats monthly, weekly or yearly',
-      'Tap Pay to mark it paid and log it as an expense',
-      'Reminders arrive at 9:00 AM before the due date',
+      'Tap Pay to mark it paid, adjust variable utility amounts, and log it',
+      'Reminders arrive at your preferred morning time before due dates',
     ],
   },
   {
@@ -83,14 +78,12 @@ export const CORE_FEATURES: CoreFeature[] = [
     tab: 'Lists',
     icon: 'shopping-cart',
     title: 'Groceries & notes',
-    tagline: 'Shopping lists you can share, and quick notes with checklists.',
-    spotlight: 'Grocery lists you can share with family, plus quick notes.',
+    tagline: 'Shopping checklists you can share anytime, plus quick notes.',
+    spotlight: 'Grocery lists with smart quantities, plus searchable quick notes.',
     tips: [
-      'Type “2 kg rice” and the quantity is filled in for you',
+      'Type “2 kg rice” or “500 ml milk” and the quantity is filled in',
       'Tick items as you shop; they move to the cart',
-      'Share a list with family or flatmates by email',
+      'Share checklists via WhatsApp/SMS or paste items to import in bulk',
     ],
   },
 ];
-
-export const featureById = (id: CoreFeatureId) => CORE_FEATURES.find((f) => f.id === id)!;

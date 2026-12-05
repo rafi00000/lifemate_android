@@ -1,14 +1,6 @@
 import type { Bill, Task } from '@/types/api';
-import { addDays, nextOccurrence, toLocalDate } from '@/utils/date';
+import { addDays, advancePast, nextOccurrence, toDateString, toLocalDate } from '@/utils/date';
 import { formatMoney } from '@/utils/money';
-
-/**
- * Pure reminder planning: given tasks and bills from the server, decide
- * exactly which local notifications should exist. The device then diffs this
- * plan against what is already scheduled. Because the plan is derived from
- * synced data, a task created on another device gets its reminder here on
- * the next sync, and a completed or deleted task loses it.
- */
 
 export interface PlannedReminder {
   /** Stable id: re-planning the same occurrence yields the same id. */
@@ -17,37 +9,46 @@ export interface PlannedReminder {
   title: string;
   body: string;
   channel: 'tasks' | 'bills';
-  route: string;
+  route: '/tasks' | '/bills';
 }
 
-/** Bills remind at a calm morning hour rather than midnight. */
-export const BILL_REMINDER_TIME = '09:00';
-/** Tasks without a time remind on the morning of their due date. */
-export const UNTIMED_TASK_TIME = '09:00';
+export const DEFAULT_REMINDER_TIME = '09:00';
 const HORIZON_DAYS = 35;
 const MAX_OCCURRENCES_PER_TASK = 7;
 /** Android caps alarms per app (~500); stay far below it. */
 export const MAX_SCHEDULED = 60;
 
-function taskOccurrences(task: Task, now: Date): string[] {
+function reminderMoment(task: Task, date: string, defaultTime: string): Date {
+  const at = toLocalDate(date, task.dueTime ?? defaultTime);
+  return new Date(at.getTime() - (task.dueTime ? (task.reminderMinutesBefore ?? 0) : 0) * 60_000);
+}
+
+function taskOccurrences(task: Task, now: Date, defaultTime: string): string[] {
   if (!task.dueDate) return [];
-  const horizon = addDays(task.dueDate, HORIZON_DAYS);
-  const dates = [task.dueDate];
+  const today = toDateString(now);
+  // Anchor the 35-day horizon to `now` (not overdue `dueDate`), so overdue recurring
+  // tasks still schedule upcoming occurrences cleanly.
+  const horizon = addDays(today > task.dueDate ? today : task.dueDate, HORIZON_DAYS);
+
+  let start = task.dueDate;
+  if (task.recurrence !== 'none' && reminderMoment(task, start, defaultTime).getTime() <= now.getTime()) {
+    // Advance overdue recurring tasks cleanly up to/past today.
+    start = advancePast(start, task.recurrence, addDays(today, -1), task.anchorDay);
+    if (reminderMoment(task, start, defaultTime).getTime() <= now.getTime()) {
+      start = nextOccurrence(start, task.recurrence, task.anchorDay);
+    }
+  }
+
+  const dates = [start];
   if (task.recurrence !== 'none') {
-    let d = task.dueDate;
+    let d = start;
     while (dates.length < MAX_OCCURRENCES_PER_TASK) {
       d = nextOccurrence(d, task.recurrence, task.anchorDay);
       if (d > horizon) break;
       dates.push(d);
     }
   }
-  // Drop occurrences whose reminder moment has already passed.
-  return dates.filter((d) => reminderMoment(task, d).getTime() > now.getTime());
-}
-
-function reminderMoment(task: Task, date: string): Date {
-  const at = toLocalDate(date, task.dueTime ?? UNTIMED_TASK_TIME);
-  return new Date(at.getTime() - (task.dueTime ? (task.reminderMinutesBefore ?? 0) : 0) * 60_000);
+  return dates.filter((d) => reminderMoment(task, d, defaultTime).getTime() > now.getTime());
 }
 
 function describeLead(minutes: number): string {
@@ -58,14 +59,14 @@ function describeLead(minutes: number): string {
   return `Due in ${h} hour${h === 1 ? '' : 's'}`;
 }
 
-export function planTaskReminders(tasks: Task[], now: Date): PlannedReminder[] {
+export function planTaskReminders(tasks: Task[], now: Date, defaultTime = DEFAULT_REMINDER_TIME): PlannedReminder[] {
   const out: PlannedReminder[] = [];
   for (const task of tasks) {
     if (task.completed || task.reminderMinutesBefore == null || !task.dueDate) continue;
-    for (const date of taskOccurrences(task, now)) {
+    for (const date of taskOccurrences(task, now, defaultTime)) {
       out.push({
         id: `task:${task.id}:${date}`,
-        at: reminderMoment(task, date),
+        at: reminderMoment(task, date, defaultTime),
         title: task.title,
         body: task.dueTime ? describeLead(task.reminderMinutesBefore) : 'Due today',
         channel: 'tasks',
@@ -76,10 +77,11 @@ export function planTaskReminders(tasks: Task[], now: Date): PlannedReminder[] {
   return out;
 }
 
-export function planBillReminders(bills: Bill[], now: Date): PlannedReminder[] {
+export function planBillReminders(bills: Bill[], now: Date, defaultTime = DEFAULT_REMINDER_TIME): PlannedReminder[] {
   const out: PlannedReminder[] = [];
   for (const bill of bills) {
-    if (bill.isPaid) continue;
+    // `reminderDaysBefore === null` explicitly disables reminders for this bill.
+    if (bill.isPaid || bill.reminderDaysBefore === null) continue;
     const amount = formatMoney(bill.amount);
     const moments: { date: string; body: string }[] = [{ date: bill.dueDate, body: `${amount} is due today` }];
     if (bill.reminderDaysBefore > 0) {
@@ -90,7 +92,7 @@ export function planBillReminders(bills: Bill[], now: Date): PlannedReminder[] {
       });
     }
     for (const m of moments) {
-      const at = toLocalDate(m.date, BILL_REMINDER_TIME);
+      const at = toLocalDate(m.date, defaultTime);
       if (at.getTime() <= now.getTime()) continue;
       out.push({ id: `bill:${bill.id}:${m.date}`, at, title: bill.name, body: m.body, channel: 'bills', route: '/bills' });
     }
@@ -98,26 +100,24 @@ export function planBillReminders(bills: Bill[], now: Date): PlannedReminder[] {
   return out;
 }
 
-/** Small stable string hash (djb2) so content edits produce a new id. */
 function hash(text: string): string {
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
 }
 
-/**
- * Soonest first, capped, so the most relevant reminders always fit. The id
- * includes the trigger time and a content hash: moving a task to another time
- * or renaming it yields a new id, so the stale notification is replaced.
- */
-export function planReminders(tasks: Task[], bills: Bill[], now = new Date()): PlannedReminder[] {
-  return [...planTaskReminders(tasks, now), ...planBillReminders(bills, now)]
+export function planReminders(
+  tasks: Task[],
+  bills: Bill[],
+  now = new Date(),
+  defaultTime = DEFAULT_REMINDER_TIME,
+): PlannedReminder[] {
+  return [...planTaskReminders(tasks, now, defaultTime), ...planBillReminders(bills, now, defaultTime)]
     .sort((a, b) => a.at.getTime() - b.at.getTime())
     .slice(0, MAX_SCHEDULED)
     .map((r) => ({ ...r, id: `${r.id}:${r.at.getTime()}:${hash(r.title + r.body)}` }));
 }
 
-/** Which scheduled ids to cancel and which planned reminders to add. */
 export function diffReminders(scheduledIds: string[], planned: PlannedReminder[]) {
   const plannedIds = new Set(planned.map((p) => p.id));
   const existing = new Set(scheduledIds);

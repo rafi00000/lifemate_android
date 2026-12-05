@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { DailyBars } from '@/components/charts/daily-bars';
@@ -25,8 +25,8 @@ import { MonthSwitcher } from '@/features/money/month-switcher';
 import { useToday } from '@/hooks/use-today';
 import { errorMessage } from '@/services/api/errors';
 import { enterCard, makeStyles } from '@/theme';
-import type { BudgetStatus, MonthSummary } from '@/types/api';
-import { daysInMonth, formatMonth, monthKey, parseParts, relativeDayLabel } from '@/utils/date';
+import type { BudgetStatus, Expense, MonthSummary } from '@/types/api';
+import { daysInMonth, formatMonth, monthKey, parseParts, relativeDayLabel, shiftMonth } from '@/utils/date';
 import { formatMoney, percentOf } from '@/utils/money';
 
 const RECENT_LIMIT = 12;
@@ -44,6 +44,18 @@ export default function MoneyScreen() {
   const recent = useMemo(() => groupByDay(list.slice(0, RECENT_LIMIT)), [list]);
   const s = summary.data;
 
+  const openExpense = useCallback(
+    (x: Expense) => router.push({ pathname: '/expense-editor', params: { id: x.id, month } }),
+    [month],
+  );
+
+  // When viewing a past month, default new expenses to the last day of that month.
+  const defaultExpenseDate = useMemo(() => {
+    if (month === currentMonth) return today;
+    const { y, m } = parseParts(`${month}-01`);
+    return `${month}-${String(daysInMonth(y, m)).padStart(2, '0')}`;
+  }, [month, currentMonth, today]);
+
   return (
     <>
       <Screen withTabBar withFab onRefresh={() => Promise.all([summary.refetch(), expenses.refetch()])}>
@@ -52,7 +64,7 @@ export default function MoneyScreen() {
 
         <View style={styles.content}>
           {summary.isPending ? (
-            <View style={styles.skeleton}>
+            <View style={styles.skeleton} accessibilityRole="progressbar" accessibilityLabel="Loading spending summary">
               <Skeleton height={170} radius={20} />
               <Skeleton height={260} radius={20} />
             </View>
@@ -83,13 +95,15 @@ export default function MoneyScreen() {
                 <SectionHeader
                   title="Recent expenses"
                   meta={s.count ? String(s.count) : undefined}
-                  actionLabel={s.count > RECENT_LIMIT ? 'View all' : undefined}
+                  actionLabel={s.count > 0 ? 'View & filter' : undefined}
                   onAction={() => router.push({ pathname: '/expenses', params: { month } })}
                 />
                 {expenses.isPending ? (
                   <Card>
                     <SkeletonList count={3} />
                   </Card>
+                ) : expenses.isError && !expenses.data ? (
+                  <ErrorState message={errorMessage(expenses.error)} onRetry={() => void expenses.refetch()} />
                 ) : recent.length === 0 ? (
                   <Card>
                     <EmptyState
@@ -97,7 +111,7 @@ export default function MoneyScreen() {
                       icon="credit-card"
                       title={month === currentMonth ? 'No expenses yet this month' : `No expenses in ${formatMonth(month)}`}
                       message="Log what you spend to see where your money goes."
-                      actionLabel={month === currentMonth ? 'Add expense' : undefined}
+                      actionLabel="Add expense"
                       onAction={() => setAdding(true)}
                     />
                   </Card>
@@ -117,7 +131,7 @@ export default function MoneyScreen() {
                           {group.items.map((e, i) => (
                             <View key={e.id}>
                               {i > 0 ? <Divider inset={52} /> : null}
-                              <ExpenseRow expense={e} onPress={(x) => router.push({ pathname: '/expense-editor', params: { id: x.id, month } })} />
+                              <ExpenseRow expense={e} onPress={openExpense} />
                             </View>
                           ))}
                         </View>
@@ -130,8 +144,8 @@ export default function MoneyScreen() {
           ) : null}
         </View>
       </Screen>
-      {month === currentMonth ? <Fab label="Add expense" onPress={() => setAdding(true)} testID="money-fab" /> : null}
-      <AddExpenseSheet visible={adding} onClose={() => setAdding(false)} />
+      <Fab label="Add expense" onPress={() => setAdding(true)} testID="money-fab" />
+      <AddExpenseSheet visible={adding} onClose={() => setAdding(false)} defaultDate={defaultExpenseDate} />
     </>
   );
 }
@@ -144,6 +158,10 @@ function SummaryCard({ summary, month, today }: { summary: MonthSummary; month: 
   const { y, m } = parseParts(`${month}-01`);
   const daysLeft = isCurrent ? daysInMonth(y, m) - parseParts(today).d + 1 : 0;
 
+  const prevTotal = summary.previousMonthTotal ?? 0;
+  const deltaPct = prevTotal > 0 ? Math.round(((summary.total - prevTotal) / prevTotal) * 100) : null;
+  const prevMonthShort = formatMonth(shiftMonth(month, -1), true).split(' ')[0];
+
   return (
     <Card>
       <View style={styles.summaryTop}>
@@ -152,15 +170,23 @@ function SummaryCard({ summary, month, today }: { summary: MonthSummary; month: 
             {isCurrent ? 'Spent so far' : 'Total spent'}
           </Text>
           <AnimatedAmount value={summary.total} variant="amountXL" style={styles.amount} />
-          <Text variant="caption" tone="textSecondary">
-            {summary.count} expense{summary.count === 1 ? '' : 's'}
-          </Text>
+          <View style={styles.metaRow}>
+            <Text variant="caption" tone="textSecondary">
+              {summary.count} expense{summary.count === 1 ? '' : 's'}
+            </Text>
+            {deltaPct !== null && summary.total > 0 ? (
+              <Pill
+                label={`${deltaPct > 0 ? '+' : ''}${deltaPct}% vs ${prevMonthShort}`}
+                tone={deltaPct > 15 ? 'warning' : deltaPct < 0 ? 'success' : 'neutral'}
+              />
+            ) : null}
+          </View>
         </View>
         <Pressable
           onPress={() => router.push({ pathname: '/budget', params: { month } })}
           accessibilityRole="button"
           accessibilityLabel={overall ? 'Edit budgets' : 'Set a budget'}
-          hitSlop={8}
+          hitSlop={10}
           style={styles.budgetLink}>
           <Icon name="target" size={15} tone="primary" />
           <Text variant="label" tone="primary">
@@ -175,12 +201,12 @@ function SummaryCard({ summary, month, today }: { summary: MonthSummary; month: 
             <Text variant="caption" tone={overall.state === 'over' ? 'dangerText' : overall.state === 'warning' ? 'warningText' : 'textSecondary'} style={styles.flex}>
               {isCurrent ? budgetHeadline(overall, daysLeft) : overall.state === 'over' ? `Over by ${formatMoney(-overall.remaining)}` : `${formatMoney(overall.remaining)} under budget`}
             </Text>
-            <Text variant="amountSmall" tone="textTertiary">
+            <Text variant="amountSmall" tone="textSecondary">
               {percentOf(overall.spent, overall.limit)}% of {formatMoney(overall.limit)}
             </Text>
           </View>
           {summary.budget.plan.inherited && summary.budget.plan.sourceMonth ? (
-            <Text variant="caption" tone="textTertiary">
+            <Text variant="caption" tone="textSecondary">
               Using your budget from {formatMonth(summary.budget.plan.sourceMonth)}.
             </Text>
           ) : null}
@@ -227,7 +253,7 @@ function BreakdownCard({ summary }: { summary: MonthSummary }) {
                 <Text variant="bodyMedium" style={styles.flex}>
                   {meta.label}
                 </Text>
-                <Text variant="caption" tone="textTertiary">
+                <Text variant="caption" tone="textSecondary">
                   {percentOf(c.total, summary.total)}%
                 </Text>
                 <Text variant="amount" style={styles.legendAmount}>
@@ -250,7 +276,7 @@ function CategoryBudgetLine({ status }: { status: BudgetStatus }) {
     <View style={styles.catBudget}>
       <ProgressBar value={status.ratio} color={color} height={6} style={styles.flex} />
       {status.state === 'ok' ? (
-        <Text variant="label" tone="textTertiary">
+        <Text variant="label" tone="textSecondary">
           {formatMoney(status.remaining)} left
         </Text>
       ) : (
@@ -269,6 +295,7 @@ const useStyles = makeStyles((t) => ({
   skeleton: { gap: t.space.lg },
   summaryTop: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md },
   amount: { marginVertical: t.space.xs },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' },
   budgetLink: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs, paddingVertical: t.space.xs },
   budget: { marginTop: t.space.lg, gap: t.space.sm },
   budgetRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },

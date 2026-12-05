@@ -1,7 +1,7 @@
-import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useConfirm } from '@/components/feedback/dialog';
+import { SkeletonList } from '@/components/feedback/skeleton';
 import { EmptyState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { AmountInput } from '@/components/ui/amount-input';
@@ -13,33 +13,42 @@ import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { categoryOptions } from '@/constants/categories';
 import { EditorScaffold } from '@/features/forms/editor-scaffold';
+import { FormError } from '@/features/forms/form-error';
 import { FormSection } from '@/features/forms/form-section';
-import { useDeleteExpense, useUpdateExpense } from '@/features/money/api';
+import { useDeleteExpense, useExpense, useUpdateExpense } from '@/features/money/api';
+import { alertToast } from '@/features/money/budget-copy';
 import { errorMessage } from '@/services/api/errors';
-import { qk } from '@/services/query-client';
-import type { Expense, ExpenseCategory, Paged } from '@/types/api';
+import type { Expense, ExpenseCategory } from '@/types/api';
 import { formatLongDate } from '@/utils/date';
 import { parseMoneyInput, toMoneyInput } from '@/utils/money';
 import { goBack } from '@/utils/navigation';
 
-/** Edit or delete an existing expense (new ones use the quick sheet). */
+/** Edit or delete an existing expense loaded directly from local SQLite. */
 export default function ExpenseEditorScreen() {
-  const { id, month } = useLocalSearchParams<{ id: string; month?: string }>();
-  const qc = useQueryClient();
-  // Expenses are always opened from a month list that is already cached.
-  const expense = qc
-    .getQueriesData<InfiniteData<Paged<Expense>>>({ queryKey: month ? qk.expenses(month) : qk.expensesAll })
-    .flatMap(([, data]) => data?.pages.flatMap((p) => p.data) ?? [])
-    .find((e) => e.id === id);
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { data: expense, isPending } = useExpense(id);
 
-  if (!expense) {
+  if (isPending) {
     return (
-      <EditorScaffold title="Expense" footer={null}>
-        <EmptyState icon="search" title="Expense not found" message="It may have been deleted on another device." actionLabel="Go back" onAction={() => goBack()} />
+      <EditorScaffold title="Edit expense" footer={null}>
+        <SkeletonList count={4} />
       </EditorScaffold>
     );
   }
-  return <ExpenseForm expense={expense} />;
+  if (!expense) {
+    return (
+      <EditorScaffold title="Expense" footer={null}>
+        <EmptyState
+          icon="search"
+          title="Expense not found"
+          message="This expense may have been deleted."
+          actionLabel="Go back"
+          onAction={() => goBack()}
+        />
+      </EditorScaffold>
+    );
+  }
+  return <ExpenseForm key={expense.id} expense={expense} />;
 }
 
 function ExpenseForm({ expense }: { expense: Expense }) {
@@ -56,11 +65,14 @@ function ExpenseForm({ expense }: { expense: Expense }) {
   const save = () => {
     const minor = parseMoneyInput(amount);
     if (minor === null) return setError('Enter an amount like 250 or 99.50');
+    setError(undefined);
     update.mutate(
       { id: expense.id, input: { amount: minor, category, date, note: note.trim() } },
       {
-        onSuccess: () => {
-          toast.success('Expense updated');
+        onSuccess: ({ alerts }) => {
+          const msg = alertToast(alerts);
+          if (msg) toast.warning(msg);
+          else toast.success('Expense updated');
           goBack();
         },
         onError: (err) => setError(errorMessage(err)),
@@ -71,10 +83,12 @@ function ExpenseForm({ expense }: { expense: Expense }) {
   const destroy = async () => {
     if (!(await confirm({ title: 'Delete this expense?', message: 'Your monthly totals will update.', confirmLabel: 'Delete', destructive: true }))) return;
     remove.mutate(expense.id, {
-      onSuccess: () => toast.success('Expense deleted'),
+      onSuccess: () => {
+        toast.success('Expense deleted');
+        goBack();
+      },
       onError: (err) => toast.error(errorMessage(err)),
     });
-    goBack();
   };
 
   return (
@@ -82,7 +96,14 @@ function ExpenseForm({ expense }: { expense: Expense }) {
       title="Edit expense"
       headerRight={<IconButton icon="trash-2" label="Delete expense" tone="dangerText" onPress={destroy} />}
       footer={<Button label="Save changes" size="lg" fullWidth onPress={save} loading={update.isPending} />}>
-      <AmountInput value={amount} onChangeText={setAmount} error={error} />
+      <FormError message={error} />
+      <AmountInput
+        value={amount}
+        onChangeText={(v) => {
+          setAmount(v);
+          if (error) setError(undefined);
+        }}
+      />
       {expense.bill ? (
         <Text variant="caption" tone="textSecondary" align="center">
           Logged from a bill payment.

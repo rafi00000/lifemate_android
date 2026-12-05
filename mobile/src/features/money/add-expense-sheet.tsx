@@ -21,25 +21,27 @@ import { alertMessage } from './budget-copy';
 interface AddExpenseSheetProps {
   visible: boolean;
   onClose: () => void;
+  /** Optional default date when logging an expense while viewing another month. */
+  defaultDate?: string;
 }
 
 /** Log an expense in three taps: amount, category, save. */
-export function AddExpenseSheet({ visible, onClose }: AddExpenseSheetProps) {
+export function AddExpenseSheet({ visible, onClose, defaultDate }: AddExpenseSheetProps) {
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Add expense" testID="add-expense">
-      <AddExpenseForm onClose={onClose} />
+      <AddExpenseForm onClose={onClose} defaultDate={defaultDate} />
     </BottomSheet>
   );
 }
 
-function AddExpenseForm({ onClose }: { onClose: () => void }) {
+function AddExpenseForm({ onClose, defaultDate }: { onClose: () => void; defaultDate?: string }) {
   const styles = useStyles();
   const toast = useToast();
   const create = useCreateExpense();
   const [today] = useState(todayString);
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<ExpenseCategory | null>(null);
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(defaultDate ?? today);
   const [pickDate, setPickDate] = useState(false);
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<{ amount?: string; category?: string; form?: string }>({});

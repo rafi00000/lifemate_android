@@ -49,7 +49,7 @@ export function Button({
     primary: { bg: t.colors.primary, fg: t.colors.onPrimary },
     secondary: { bg: t.colors.primarySoft, fg: t.colors.primaryStrong },
     ghost: { bg: 'transparent', fg: t.colors.primary },
-    danger: { bg: t.colors.danger, fg: '#FFFFFF' },
+    danger: { bg: t.colors.danger, fg: t.colors.onPrimary },
   }[variant];
 
   return (
