@@ -20,6 +20,7 @@ interface ExpenseRow {
   date: string;
   bill_id: string | null;
   receipt_uri: string | null;
+  wallet_id: string | null;
   created_at: string;
 }
 
@@ -31,6 +32,7 @@ const mapExpense = (r: ExpenseRow): Expense => ({
   date: r.date,
   bill: r.bill_id,
   receiptUri: r.receipt_uri ?? null,
+  walletId: r.wallet_id ?? null,
   createdAt: r.created_at,
 });
 
@@ -197,19 +199,31 @@ export async function createExpense(input: ExpenseInput): Promise<{ data: Expens
   const db = await getDb();
   const id = generateId();
   const now = new Date().toISOString();
+  const walletId = input.walletId ?? null;
 
-  await db.runAsync(
-    `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
-    id,
-    input.amount,
-    input.category.trim(),
-    input.note.trim(),
-    input.date,
-    input.receiptUri ?? null,
-    now,
-    now,
-  );
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, wallet_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+      id,
+      input.amount,
+      input.category.trim(),
+      input.note.trim(),
+      input.date,
+      input.receiptUri ?? null,
+      walletId,
+      now,
+      now,
+    );
+    if (walletId) {
+      await db.runAsync(
+        'UPDATE wallets SET balance = balance - ?, updated_at = ? WHERE id = ?',
+        input.amount,
+        now,
+        walletId,
+      );
+    }
+  });
   const data = await getExpense(id);
   const alerts = await alertsForExpenseDelta(monthKey(data.date), data.category, data.amount, data.amount);
   return { data, alerts };
@@ -227,20 +241,37 @@ export async function updateExpense(
     note: patch.note !== undefined ? patch.note.trim() : prev.note,
     date: patch.date ?? prev.date,
     receiptUri: patch.receiptUri !== undefined ? patch.receiptUri : prev.receiptUri,
+    walletId: patch.walletId !== undefined ? patch.walletId : prev.walletId,
   };
   validateExpenseInput(next);
 
   const now = new Date().toISOString();
-  await db.runAsync(
-    `UPDATE expenses SET amount = ?, category = ?, note = ?, date = ?, receipt_uri = ?, updated_at = ? WHERE id = ?`,
-    next.amount,
-    next.category.trim(),
-    next.note,
-    next.date,
-    next.receiptUri ?? null,
-    now,
-    id,
-  );
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `UPDATE expenses SET amount = ?, category = ?, note = ?, date = ?, receipt_uri = ?, wallet_id = ?, updated_at = ? WHERE id = ?`,
+      next.amount,
+      next.category.trim(),
+      next.note,
+      next.date,
+      next.receiptUri ?? null,
+      next.walletId ?? null,
+      now,
+      id,
+    );
+    if (prev.walletId && prev.walletId === (next.walletId ?? null)) {
+      const diff = next.amount - prev.amount;
+      if (diff !== 0) {
+        await db.runAsync('UPDATE wallets SET balance = balance - ?, updated_at = ? WHERE id = ?', diff, now, prev.walletId);
+      }
+    } else {
+      if (prev.walletId) {
+        await db.runAsync('UPDATE wallets SET balance = balance + ?, updated_at = ? WHERE id = ?', prev.amount, now, prev.walletId);
+      }
+      if (next.walletId) {
+        await db.runAsync('UPDATE wallets SET balance = balance - ?, updated_at = ? WHERE id = ?', next.amount, now, next.walletId);
+      }
+    }
+  });
   const data = await getExpense(id);
   const sameMonth = monthKey(prev.date) === monthKey(data.date);
   const overallDelta = sameMonth ? data.amount - prev.amount : data.amount;
@@ -251,10 +282,15 @@ export async function updateExpense(
 
 export async function deleteExpense(id: string): Promise<void> {
   const db = await getDb();
+  const prev = await getExpense(id);
+  const now = new Date().toISOString();
   await db.withTransactionAsync(async () => {
     // Clear any bill's last_payment pointer so no dangling reference remains.
     await db.runAsync('UPDATE bills SET last_payment_expense_id = NULL WHERE last_payment_expense_id = ?', id);
     const res = await db.runAsync('DELETE FROM expenses WHERE id = ?', id);
     if (res.changes === 0) throw new LocalDbError('NOT_FOUND', 'Expense not found.');
+    if (prev.walletId) {
+      await db.runAsync('UPDATE wallets SET balance = balance + ?, updated_at = ? WHERE id = ?', prev.amount, now, prev.walletId);
+    }
   });
 }

@@ -17,6 +17,7 @@ import { TextField } from '@/components/ui/text-field';
 import { useGroceryLists } from '@/features/groceries/api';
 import { NewListSheet } from '@/features/groceries/new-list-sheet';
 import { useNotes } from '@/features/notes/api';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { enterCard, makeStyles, useTheme } from '@/theme';
 import type { GroceryListSummary, Note } from '@/types/api';
@@ -25,6 +26,7 @@ type Tab = 'groceries' | 'notes';
 
 export default function ListsScreen() {
   const styles = useStyles();
+  const { tr } = useI18n();
   const [tab, setTab] = useState<Tab>('groceries');
   const [creating, setCreating] = useState(false);
   const [noteQuery, setNoteQuery] = useState('');
@@ -34,7 +36,7 @@ export default function ListsScreen() {
   return (
     <>
       <Screen withTabBar withFab onRefresh={() => Promise.all([lists.refetch(), notes.refetch()])}>
-        <PageTitle title="Lists" subtitle="Shopping and quick notes" />
+        <PageTitle title={tr('listsTitle')} subtitle={tr('listsSubtitle')} />
         <SegmentedControl<Tab>
           value={tab}
           onChange={setTab}

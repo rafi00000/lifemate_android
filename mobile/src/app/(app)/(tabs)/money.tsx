@@ -23,7 +23,9 @@ import { budgetHeadline } from '@/features/money/budget-copy';
 import { ExpenseRow } from '@/features/money/expense-row';
 import { groupByDay } from '@/features/money/group-by-day';
 import { MonthSwitcher } from '@/features/money/month-switcher';
+import { QuickSpendsBar } from '@/features/wallets/quick-spends-bar';
 import { useToday } from '@/hooks/use-today';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { enterCard, makeStyles } from '@/theme';
 import type { BudgetStatus, Expense, MonthSummary } from '@/types/api';
@@ -35,6 +37,7 @@ const RECENT_LIMIT = 12;
 export default function MoneyScreen() {
   const styles = useStyles();
   const today = useToday();
+  const { tr } = useI18n();
   const currentMonth = monthKey(today);
   const [month, setMonth] = useState(currentMonth);
   const [adding, setAdding] = useState(false);
@@ -60,7 +63,7 @@ export default function MoneyScreen() {
   return (
     <>
       <Screen withTabBar withFab onRefresh={() => Promise.all([summary.refetch(), expenses.refetch()])}>
-        <PageTitle title="Money" subtitle="Spending and budgets" />
+        <PageTitle title={tr('moneyTitle')} subtitle={tr('moneySubtitle')} />
         <MonthSwitcher month={month} onChange={setMonth} maxMonth={currentMonth} />
 
         <View style={styles.content}>
@@ -77,10 +80,19 @@ export default function MoneyScreen() {
                 <SummaryCard summary={s} month={month} today={today} />
               </Animated.View>
 
-              <Animated.View entering={enterCard(1)} style={styles.toolsRow}>
-                <MoneyToolChip icon="target" label="Goals" onPress={() => router.push('/goals' as never)} />
-                <MoneyToolChip icon="users" label="Lend / Borrow" onPress={() => router.push('/ious' as never)} />
-                <MoneyToolChip icon="tag" label="Categories" onPress={() => router.push('/categories' as never)} />
+              <Animated.View entering={enterCard(1)} style={styles.toolsGrid}>
+                <View style={styles.toolsRow}>
+                  <MoneyToolChip icon="credit-card" label={tr('toolWallets')} onPress={() => router.push('/wallets' as never)} />
+                  <MoneyToolChip icon="target" label={tr('toolGoals')} onPress={() => router.push('/goals' as never)} />
+                </View>
+                <View style={styles.toolsRow}>
+                  <MoneyToolChip icon="users" label={tr('toolIous')} onPress={() => router.push('/ious' as never)} />
+                  <MoneyToolChip icon="tag" label={tr('toolCategories')} onPress={() => router.push('/categories' as never)} />
+                </View>
+              </Animated.View>
+
+              <Animated.View entering={enterCard(1)}>
+                <QuickSpendsBar defaultDate={defaultExpenseDate} title={tr('quickSpendTitle')} />
               </Animated.View>
 
               <Animated.View entering={enterCard(1)} style={styles.digestWrap}>
@@ -90,11 +102,11 @@ export default function MoneyScreen() {
               {s.total > 0 ? (
                 <>
                   <Animated.View entering={enterCard(1)}>
-                    <SectionHeader title="Where it went" />
+                    <SectionHeader title={tr('whereItWent')} />
                     <BreakdownCard summary={s} />
                   </Animated.View>
                   <Animated.View entering={enterCard(2)}>
-                    <SectionHeader title="Day by day" />
+                    <SectionHeader title={tr('dayByDay')} />
                     <Card>
                       <DailyBars month={month} daily={s.daily} today={today} />
                     </Card>
@@ -104,9 +116,9 @@ export default function MoneyScreen() {
 
               <Animated.View entering={enterCard(3)}>
                 <SectionHeader
-                  title="Recent expenses"
+                  title={tr('recentExpenses')}
                   meta={s.count ? String(s.count) : undefined}
-                  actionLabel={s.count > 0 ? 'View & filter' : undefined}
+                  actionLabel={s.count > 0 ? tr('viewAndFilter') : undefined}
                   onAction={() => router.push({ pathname: '/expenses', params: { month } })}
                 />
                 {expenses.isPending ? (
@@ -163,6 +175,7 @@ export default function MoneyScreen() {
 
 function SummaryCard({ summary, month, today }: { summary: MonthSummary; month: string; today: string }) {
   const styles = useStyles();
+  const { tr } = useI18n();
   const overall = summary.budget.overall;
   const color = useStateColor(overall?.state ?? 'neutral');
   const isCurrent = month === monthKey(today);
@@ -178,7 +191,7 @@ function SummaryCard({ summary, month, today }: { summary: MonthSummary; month: 
       <View style={styles.summaryTop}>
         <View style={styles.flex}>
           <Text variant="label" tone="textSecondary">
-            {isCurrent ? 'Spent so far' : 'Total spent'}
+            {isCurrent ? tr('spentSoFar') : tr('totalSpent')}
           </Text>
           <AnimatedAmount value={summary.total} variant="amountXL" style={styles.amount} />
           <View style={styles.metaRow}>
@@ -201,7 +214,7 @@ function SummaryCard({ summary, month, today }: { summary: MonthSummary; month: 
           style={styles.budgetLink}>
           <Icon name="target" size={15} tone="primary" />
           <Text variant="label" tone="primary">
-            {overall ? 'Budgets' : 'Set budget'}
+            {overall ? tr('budgets') : tr('setBudget')}
           </Text>
         </Pressable>
       </View>
@@ -333,7 +346,8 @@ const useStyles = makeStyles((t) => ({
   dayGroup: { marginBottom: t.space.lg },
   dayHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.sm, paddingHorizontal: t.space.xs },
   cardInner: { paddingHorizontal: t.space.lg },
-  toolsRow: { flexDirection: 'row', gap: t.space.sm, marginTop: t.space.md },
+  toolsGrid: { gap: t.space.sm, marginTop: t.space.md },
+  toolsRow: { flexDirection: 'row', gap: t.space.sm },
   toolChip: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.xs + 2, paddingVertical: t.space.md, paddingHorizontal: t.space.sm },
   digestWrap: { marginTop: t.space.md },
 }));

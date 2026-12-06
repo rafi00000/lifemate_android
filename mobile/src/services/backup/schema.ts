@@ -1,14 +1,17 @@
 import type {
   BillRecurrence,
   ExpenseCategory,
+  ImportantDateType,
   IouDirection,
   Priority,
   TaskRecurrence,
+  WalletTransactionType,
+  WalletType,
 } from '@/types/api';
 
-export const BACKUP_SCHEMA_VERSION = 2 as const;
+export const BACKUP_SCHEMA_VERSION = 3 as const;
 export const BACKUP_APP_ID = 'lifemate' as const;
-const SUPPORTED_VERSIONS = new Set<number>([1, 2]);
+const SUPPORTED_VERSIONS = new Set<number>([1, 2, 3]);
 
 export interface BackupProfile {
   name: string;
@@ -44,6 +47,7 @@ export interface BackupExpense {
   date: string;
   billId: string | null;
   receiptUri?: string | null;
+  walletId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -184,6 +188,51 @@ export interface BackupIouPayment {
   createdAt: string;
 }
 
+export interface BackupWallet {
+  id: string;
+  name: string;
+  type: WalletType;
+  icon: string;
+  color: string;
+  balance: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackupWalletTransaction {
+  id: string;
+  type: WalletTransactionType;
+  walletId: string;
+  toWalletId: string | null;
+  amount: number;
+  source: string;
+  note: string;
+  date: string;
+  createdAt: string;
+}
+
+export interface BackupQuickSpend {
+  id: string;
+  label: string;
+  amount: number;
+  category: ExpenseCategory;
+  walletId: string | null;
+  note: string;
+  createdAt: string;
+}
+
+export interface BackupImportantDate {
+  id: string;
+  title: string;
+  date: string;
+  type: ImportantDateType;
+  repeatsYearly: boolean;
+  reminderDaysBefore: number | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface BackupData {
   profile: BackupProfile;
   tasks: BackupTask[];
@@ -199,6 +248,10 @@ export interface BackupData {
   goalTransactions?: BackupGoalTransaction[];
   ious?: BackupIou[];
   iouPayments?: BackupIouPayment[];
+  wallets?: BackupWallet[];
+  walletTransactions?: BackupWalletTransaction[];
+  quickSpends?: BackupQuickSpend[];
+  importantDates?: BackupImportantDate[];
 }
 
 export interface BackupCounts {
@@ -213,6 +266,8 @@ export interface BackupCounts {
   habits?: number;
   savingsGoals?: number;
   ious?: number;
+  wallets?: number;
+  importantDates?: number;
 }
 
 export interface BackupManifest {
@@ -223,7 +278,7 @@ export interface BackupManifest {
 
 export interface BackupFile {
   app: typeof BACKUP_APP_ID;
-  schemaVersion: 1 | typeof BACKUP_SCHEMA_VERSION;
+  schemaVersion: 1 | 2 | typeof BACKUP_SCHEMA_VERSION;
   exportedAt: string;
   source: 'local-sqlite' | 'mongodb-export';
   manifest: BackupManifest;
@@ -324,6 +379,8 @@ export function computeBackupManifest(data: BackupData): BackupManifest {
   if (data.habits !== undefined) counts.habits = data.habits.length;
   if (data.savingsGoals !== undefined) counts.savingsGoals = data.savingsGoals.length;
   if (data.ious !== undefined) counts.ious = data.ious.length;
+  if (data.wallets !== undefined) counts.wallets = data.wallets.length;
+  if (data.importantDates !== undefined) counts.importantDates = data.importantDates.length;
 
   return {
     counts,
@@ -409,6 +466,7 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
   const habitIds = new Set<string>();
   const goalIds = new Set<string>();
   const iouIds = new Set<string>();
+  const walletIds = new Set<string>();
 
   for (const t of d.tasks) {
     if (!isObj(t) || !isNonEmptyStr(t.id) || !isNonEmptyStr(t.title) || !PRIORITIES.has(String(t.priority)) || !TASK_RECURRENCES.has(String(t.recurrence))) {
@@ -559,12 +617,54 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
     }
   }
 
+  // Optional v3 tables
+  if (d.wallets !== undefined) {
+    if (!Array.isArray(d.wallets)) throw new Error('Backup wallets table is invalid.');
+    for (const w of d.wallets) {
+      if (!isObj(w) || !isNonEmptyStr(w.id) || !isNonEmptyStr(w.name) || typeof w.balance !== 'number' || !Number.isInteger(w.balance)) {
+        throw new Error('Backup contains an invalid wallet record.');
+      }
+      walletIds.add(w.id);
+    }
+  }
+
+  if (d.walletTransactions !== undefined) {
+    if (!Array.isArray(d.walletTransactions)) throw new Error('Backup wallet transactions table is invalid.');
+    for (const tx of d.walletTransactions) {
+      if (!isObj(tx) || !isNonEmptyStr(tx.id) || !isNonEmptyStr(tx.walletId) || !isPosInt(tx.amount) || typeof tx.date !== 'string' || !DATE_RE.test(tx.date)) {
+        throw new Error('Backup contains an invalid wallet transaction.');
+      }
+    }
+  }
+
+  if (d.quickSpends !== undefined) {
+    if (!Array.isArray(d.quickSpends)) throw new Error('Backup quick spends table is invalid.');
+    for (const qs of d.quickSpends) {
+      if (!isObj(qs) || !isNonEmptyStr(qs.id) || !isNonEmptyStr(qs.label) || !isPosInt(qs.amount) || !isValidCategory(qs.category)) {
+        throw new Error('Backup contains an invalid quick-spend shortcut.');
+      }
+    }
+  }
+
+  if (d.importantDates !== undefined) {
+    if (!Array.isArray(d.importantDates)) throw new Error('Backup important dates table is invalid.');
+    for (const ev of d.importantDates) {
+      if (!isObj(ev) || !isNonEmptyStr(ev.id) || !isNonEmptyStr(ev.title) || typeof ev.date !== 'string' || !DATE_RE.test(ev.date)) {
+        throw new Error('Backup contains an invalid important date.');
+      }
+    }
+  }
+
   // Deep-clone data so we can sanitize dangling FKs without mutating validated input.
   const cleanData = JSON.parse(JSON.stringify(d)) as BackupData;
   for (const e of cleanData.expenses) {
     if (e.billId && !billIds.has(e.billId)) {
       warnings.push(`Cleared missing bill reference on expense ${e.id}.`);
       e.billId = null;
+    }
+    if (e.walletId && !walletIds.has(e.walletId)) {
+      warnings.push(`Cleared missing wallet reference on expense ${e.id}.`);
+      e.walletId = null;
     }
   }
   for (const b of cleanData.bills) {
@@ -594,6 +694,21 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
       }
     }
   }
+  if (cleanData.walletTransactions) {
+    const before = cleanData.walletTransactions.length;
+    cleanData.walletTransactions = cleanData.walletTransactions.filter((tx) => walletIds.has(tx.walletId));
+    if (cleanData.walletTransactions.length < before) warnings.push('Removed orphaned wallet transaction(s).');
+    for (const tx of cleanData.walletTransactions) {
+      if (tx.toWalletId && !walletIds.has(tx.toWalletId)) {
+        tx.toWalletId = null;
+      }
+    }
+  }
+  if (cleanData.quickSpends) {
+    for (const qs of cleanData.quickSpends) {
+      if (qs.walletId && !walletIds.has(qs.walletId)) qs.walletId = null;
+    }
+  }
 
   const backup = parsed as unknown as BackupFile;
   const computed = computeBackupManifest(cleanData);
@@ -609,7 +724,9 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
     (backup.manifest.counts.customCategories !== undefined && backup.manifest.counts.customCategories !== computed.counts.customCategories) ||
     (backup.manifest.counts.habits !== undefined && backup.manifest.counts.habits !== computed.counts.habits) ||
     (backup.manifest.counts.savingsGoals !== undefined && backup.manifest.counts.savingsGoals !== computed.counts.savingsGoals) ||
-    (backup.manifest.counts.ious !== undefined && backup.manifest.counts.ious !== computed.counts.ious)
+    (backup.manifest.counts.ious !== undefined && backup.manifest.counts.ious !== computed.counts.ious) ||
+    (backup.manifest.counts.wallets !== undefined && backup.manifest.counts.wallets !== computed.counts.wallets) ||
+    (backup.manifest.counts.importantDates !== undefined && backup.manifest.counts.importantDates !== computed.counts.importantDates)
   ) {
     throw new Error('Backup manifest counts do not match data payload.');
   }

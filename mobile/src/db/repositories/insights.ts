@@ -4,7 +4,7 @@ import { getMonthTotals } from './expenses';
 import { listGroceryLists } from './groceries';
 import { listNotes } from './notes';
 import { listTasks } from './tasks';
-import type { Bill, Expense, GlobalSearchResults, Habit, Iou, MonthlyDigest, SavingsGoal } from '@/types/api';
+import type { Bill, Expense, GlobalSearchResults, Habit, ImportantDate, Iou, MonthlyDigest, SavingsGoal } from '@/types/api';
 import { daysInMonth, monthKey, monthRange, parseParts, shiftMonth, weekday, WEEKDAYS } from '@/utils/date';
 
 /**
@@ -28,6 +28,8 @@ export async function getMonthlyDigest(month: string, today: string): Promise<Mo
     habitLogsRow,
     goalsRow,
     iouRows,
+    incomeRow,
+    walletBalanceRow,
   ] = await Promise.all([
     getMonthTotals(month),
     db.getFirstAsync<{ total: number | null }>(
@@ -63,6 +65,12 @@ export async function getMonthlyDigest(month: string, today: string): Promise<Mo
     db.getAllAsync<{ direction: 'lent' | 'borrowed'; remaining: number }>(
       'SELECT direction, SUM(amount - paid_amount) AS remaining FROM ious WHERE settled = 0 GROUP BY direction',
     ),
+    db.getFirstAsync<{ total: number | null }>(
+      `SELECT SUM(amount) AS total FROM wallet_transactions WHERE type = 'income' AND date >= ? AND date < ?`,
+      start,
+      end,
+    ),
+    db.getFirstAsync<{ total: number | null }>('SELECT SUM(balance) AS total FROM wallets'),
   ]);
 
   const previousSpendingTotal = prevSpendRow?.total ?? 0;
@@ -119,6 +127,8 @@ export async function getMonthlyDigest(month: string, today: string): Promise<Mo
     spendingTotal: totals.total,
     previousSpendingTotal,
     spendingDeltaPct,
+    incomeTotal: incomeRow?.total ?? 0,
+    netWalletBalance: walletBalanceRow?.total ?? 0,
     tasksCompleted,
     tasksTotalRelevant,
     taskCompletionRate,
@@ -138,17 +148,17 @@ export async function getMonthlyDigest(month: string, today: string): Promise<Mo
 export async function globalSearch(rawQuery: string): Promise<GlobalSearchResults> {
   const q = rawQuery.trim();
   if (!q) {
-    return { tasks: [], expenses: [], bills: [], groceryLists: [], notes: [], habits: [], goals: [], ious: [] };
+    return { tasks: [], expenses: [], bills: [], groceryLists: [], notes: [], habits: [], goals: [], ious: [], importantDates: [] };
   }
   const db = await getDb();
   const like = `%${q.toLowerCase()}%`;
 
-  const [tasksPage, expenseRows, billRows, allLists, notes, habitRows, goalRows, iouRows, matchingListIds] =
+  const [tasksPage, expenseRows, billRows, allLists, notes, habitRows, goalRows, iouRows, matchingListIds, eventRows] =
     await Promise.all([
       listTasks({ status: 'all', search: q, limit: 15 }),
       db.getAllAsync<{
         id: string; amount: number; category: string; note: string; date: string;
-        bill_id: string | null; receipt_uri: string | null; created_at: string;
+        bill_id: string | null; receipt_uri: string | null; wallet_id: string | null; created_at: string;
       }>(
         `SELECT * FROM expenses WHERE lower(note) LIKE ? OR lower(category) LIKE ? ORDER BY date DESC LIMIT 15`,
         like,
@@ -185,6 +195,10 @@ export async function globalSearch(rawQuery: string): Promise<GlobalSearchResult
         'SELECT DISTINCT list_id FROM grocery_items WHERE lower(name) LIKE ?',
         like,
       ),
+      db.getAllAsync<{
+        id: string; title: string; date: string; type: ImportantDate['type']; repeats_yearly: number;
+        reminder_days_before: number | null; notes: string; created_at: string; updated_at: string;
+      }>('SELECT * FROM important_dates WHERE lower(title) LIKE ? OR lower(notes) LIKE ? ORDER BY date ASC LIMIT 10', like, like),
     ]);
 
   const matchedItemListSet = new Set(matchingListIds.map((r) => r.list_id));
@@ -200,6 +214,7 @@ export async function globalSearch(rawQuery: string): Promise<GlobalSearchResult
     date: r.date,
     bill: r.bill_id,
     receiptUri: r.receipt_uri,
+    walletId: r.wallet_id ?? null,
     createdAt: r.created_at,
   }));
 
@@ -262,5 +277,17 @@ export async function globalSearch(rawQuery: string): Promise<GlobalSearchResult
     updatedAt: r.updated_at,
   }));
 
-  return { tasks: tasksPage.data, expenses, bills, groceryLists, notes: notes.slice(0, 10), habits, goals, ious };
+  const importantDates: ImportantDate[] = eventRows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    date: r.date,
+    type: r.type,
+    repeatsYearly: r.repeats_yearly === 1,
+    reminderDaysBefore: r.reminder_days_before,
+    notes: r.notes,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  }));
+
+  return { tasks: tasksPage.data, expenses, bills, groceryLists, notes: notes.slice(0, 10), habits, goals, ious, importantDates };
 }

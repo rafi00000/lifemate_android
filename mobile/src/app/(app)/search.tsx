@@ -34,7 +34,8 @@ export default function GlobalSearchScreen() {
       res.notes.length +
       res.habits.length +
       res.goals.length +
-      res.ious.length
+      res.ious.length +
+      res.importantDates.length
     : 0;
 
   return (
@@ -198,6 +199,22 @@ export default function GlobalSearchScreen() {
                   subtitle={`${iou.direction === 'lent' ? 'Lent' : 'Borrowed'}${iou.note ? ` · ${iou.note}` : ''}`}
                   amount={formatMoney(iou.settled ? iou.amount : Math.max(0, iou.amount - iou.paidAmount))}
                   onPress={() => router.push('/ious' as never)}
+                />
+              ))}
+            </ResultSection>
+          ) : null}
+
+          {res.importantDates.length > 0 ? (
+            <ResultSection title="Important dates" count={res.importantDates.length}>
+              {res.importantDates.map((ev, i) => (
+                <ResultRow
+                  key={ev.id}
+                  divider={i > 0}
+                  icon="gift"
+                  color={t.colors.accent}
+                  title={ev.title}
+                  subtitle={`${formatDayMonth(ev.date, today)}${ev.repeatsYearly ? ' · Yearly' : ''}`}
+                  onPress={() => router.push('/calendar' as never)}
                 />
               ))}
             </ResultSection>

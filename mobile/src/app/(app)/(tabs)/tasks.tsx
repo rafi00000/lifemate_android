@@ -22,6 +22,7 @@ import { QuickAddTaskSheet } from '@/features/tasks/quick-add-sheet';
 import { TaskRow } from '@/features/tasks/task-row';
 import { useTaskActions } from '@/features/tasks/use-task-actions';
 import { useToday } from '@/hooks/use-today';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { enterCard, makeStyles } from '@/theme';
 import type { Priority } from '@/types/api';
@@ -40,6 +41,7 @@ const EMPTY: Record<Filter, { title: string; message: string }> = {
 export default function TasksScreen() {
   const styles = useStyles();
   const today = useToday();
+  const { tr } = useI18n();
   const [filter, setFilter] = useState<Filter>('today');
   const [search, setSearch] = useState('');
   const [priority, setPriority] = useState<PriorityFilter>('all');
@@ -94,9 +96,9 @@ export default function TasksScreen() {
     <>
       <Screen withTabBar withFab onRefresh={() => Promise.all([open.refetch(), filter === 'done' ? done.refetch() : null])}>
         <PageTitle
-          title="Tasks"
+          title={tr('tasksTitle')}
           subtitle={open.data ? subtitle : undefined}
-          right={<Button label="Habits" icon="activity" variant="secondary" onPress={() => router.push('/habits' as never)} />}
+          right={<Button label={tr('habitsBtn')} icon="activity" variant="secondary" onPress={() => router.push('/habits' as never)} />}
         />
         <SegmentedControl<Filter>
           accessibilityLabel="Task filter"

@@ -5,6 +5,7 @@ import { Icon, type IconName } from '@/components/ui/icon';
 import { Divider } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
 import { useMonthlyDigest } from '@/features/insights/api';
+import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { formatMonth } from '@/utils/date';
 import { formatMoney } from '@/utils/money';
@@ -22,12 +23,15 @@ interface MonthlyDigestCardProps {
 export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
   const t = useTheme();
   const styles = useStyles();
+  const { tr } = useI18n();
   const digest = useMonthlyDigest(month, today);
   const d = digest.data;
 
   if (!d) return null;
 
   const hasInsights =
+    d.incomeTotal > 0 ||
+    d.netWalletBalance !== 0 ||
     d.safeDailySpend !== null ||
     d.committedUpcomingBills > 0 ||
     d.tasksTotalRelevant > 0 ||
@@ -47,6 +51,26 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
     hint?: string;
     onPress?: () => void;
   }[] = [];
+
+  if (d.incomeTotal > 0 || d.netWalletBalance !== 0) {
+    const net = d.incomeTotal - d.spendingTotal;
+    rows.push({
+      key: 'wallets',
+      icon: 'credit-card',
+      tint: t.colors.primary,
+      label: d.incomeTotal > 0 ? 'Income vs spending' : 'Wallet balance',
+      value:
+        d.incomeTotal > 0
+          ? net >= 0
+            ? `+${formatMoney(net)}`
+            : `−${formatMoney(-net)}`
+          : d.netWalletBalance < 0
+            ? `−${formatMoney(-d.netWalletBalance)}`
+            : formatMoney(d.netWalletBalance),
+      hint: d.incomeTotal > 0 ? `Income ${formatMoney(d.incomeTotal)} · Wallets ${formatMoney(d.netWalletBalance)}` : 'Across all offline wallets',
+      onPress: () => router.push('/wallets' as never),
+    });
+  }
 
   if (d.safeDailySpend !== null) {
     rows.push({
@@ -129,7 +153,7 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
       <View style={styles.header}>
         <Icon name="zap" size={16} tone="primary" />
         <Text variant="cardTitle" style={styles.flex}>
-          Smart Digest · {formatMonth(month, true)}
+          {tr('smartDigest')} · {formatMonth(month, true)}
         </Text>
       </View>
       <Divider />

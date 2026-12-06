@@ -3,6 +3,7 @@ import { MIGRATIONS, runMigrations } from '@/db/migrations';
 import type { SqliteDatabase, SqlParam, SqlRunResult } from '@/db/types';
 import * as billsRepo from '@/db/repositories/bills';
 import * as budgetsRepo from '@/db/repositories/budgets';
+import * as calendarRepo from '@/db/repositories/calendar';
 import * as categoriesRepo from '@/db/repositories/categories';
 import * as dashboardRepo from '@/db/repositories/dashboard';
 import * as expensesRepo from '@/db/repositories/expenses';
@@ -14,6 +15,8 @@ import * as iousRepo from '@/db/repositories/ious';
 import * as notesRepo from '@/db/repositories/notes';
 import * as profileRepo from '@/db/repositories/profile';
 import * as tasksRepo from '@/db/repositories/tasks';
+import * as walletsRepo from '@/db/repositories/wallets';
+import { localizedGreeting, localizeDigits, translate } from '@/i18n/translations';
 import { buildExpensesCsv, exportBackupData, restoreBackupData } from '@/services/backup/service';
 import { parseBackupJson } from '@/services/backup/schema';
 
@@ -420,5 +423,105 @@ describe('local SQLite repositories (real SQLite)', () => {
     expect((await habitsRepo.listHabitsWithStats('2026-04-10'))[0]?.completedToday).toBe(true);
     expect(await iousRepo.listIous('open')).toHaveLength(1);
     expect(await iousRepo.listIous('settled')).toHaveLength(1);
+  });
+
+  it('tracks wallets, income, transfers, automatic expense balance updates, and 1-tap quick spends', async () => {
+    const cash = await walletsRepo.createWallet({ name: 'Cash', type: 'cash', balance: 100000 });
+    const bkash = await walletsRepo.createWallet({ name: 'bKash', type: 'bkash', balance: 50000 });
+
+    const inc = await walletsRepo.recordIncome({ walletId: bkash.id, amount: 200000, source: 'Freelance', date: '2026-04-05' });
+    expect((await walletsRepo.getWallet(bkash.id)).balance).toBe(250000);
+    expect(await walletsRepo.getMonthIncomeTotal('2026-04')).toBe(200000);
+
+    await walletsRepo.recordTransfer({ fromWalletId: bkash.id, toWalletId: cash.id, amount: 100000, date: '2026-04-06' });
+    expect((await walletsRepo.getWallet(bkash.id)).balance).toBe(150000);
+    expect((await walletsRepo.getWallet(cash.id)).balance).toBe(200000);
+
+    // Expense linked to cash deducts automatically, edit adjusts diff, delete refunds
+    const exp = await expensesRepo.createExpense({ amount: 30000, category: 'food', note: 'Lunch', date: '2026-04-08', walletId: cash.id });
+    expect((await walletsRepo.getWallet(cash.id)).balance).toBe(170000);
+
+    await expensesRepo.updateExpense(exp.data.id, { amount: 45000 });
+    expect((await walletsRepo.getWallet(cash.id)).balance).toBe(155000);
+
+    await expensesRepo.deleteExpense(exp.data.id);
+    expect((await walletsRepo.getWallet(cash.id)).balance).toBe(200000);
+
+    // 1-Tap Quick Spend logs expense and deducts from wallet
+    const qs = await walletsRepo.createQuickSpend({ label: 'Rickshaw', amount: 5000, category: 'transport', walletId: cash.id });
+    const triggered = await walletsRepo.triggerQuickSpend(qs.id, '2026-04-10');
+    expect(triggered.data.amount).toBe(5000);
+    expect((await walletsRepo.getWallet(cash.id)).balance).toBe(195000);
+
+    // Deleting income transaction reverses wallet balance
+    await walletsRepo.deleteWalletTransaction(inc.id);
+    expect((await walletsRepo.getWallet(bkash.id)).balance).toBe(-50000);
+  });
+
+  it('builds unified month calendar agenda, handles leap-year yearly countdowns, i18n, and v3 backup round-trip', async () => {
+    // Leap-day birthday on Feb 29 clamps safely to Feb 28 in non-leap year 2026
+    expect(calendarRepo.nextOccurrenceForImportantDate('2000-02-29', true, '2026-02-01')).toBe('2026-02-28');
+    expect(calendarRepo.nextOccurrenceForImportantDate('2000-02-29', true, '2026-03-01')).toBe('2027-02-28');
+
+    const bday = await calendarRepo.createImportantDate({
+      title: 'Mom Birthday',
+      date: '1970-04-15',
+      type: 'birthday',
+      repeatsYearly: true,
+    });
+    await tasksRepo.createTask({
+      title: 'Buy cake',
+      notes: '',
+      priority: 'high',
+      dueDate: '2026-04-15',
+      dueTime: '17:00',
+      recurrence: 'none',
+      reminderMinutesBefore: null,
+    });
+    await billsRepo.createBill({
+      name: 'Broadband',
+      amount: 120000,
+      category: 'bills',
+      dueDate: '2026-04-15',
+      recurrence: 'monthly',
+      reminderDaysBefore: 1,
+      notes: '',
+    });
+
+    const agenda = await calendarRepo.getMonthAgenda('2026-04');
+    const apr15 = agenda.itemsByDate['2026-04-15'] ?? [];
+    expect(apr15.map((i) => i.kind).sort()).toEqual(['bill', 'event', 'task']);
+
+    const countdowns = await calendarRepo.listUpcomingCountdowns('2026-04-10');
+    expect(countdowns[0]?.id).toBe(bday.id);
+    expect(countdowns[0]?.daysUntil).toBe(5);
+
+    const searchRes = await insightsRepo.globalSearch('Mom');
+    expect(searchRes.importantDates.map((e) => e.id)).toEqual([bday.id]);
+
+    // Bangla / English i18n checks
+    expect(translate('bn', 'tabToday')).toBe('আজ');
+    expect(translate('en', 'tabMoney')).toBe('Money');
+    expect(localizedGreeting('bn', new Date(2026, 3, 10, 9, 0))).toBe('শুভ সকাল');
+    expect(localizeDigits('৳1,250', 'bn')).toBe('৳১,২৫০');
+
+    // Full v3 Backup Export -> Wipe -> Restore round-trip
+    await walletsRepo.createWallet({ name: 'Nagad', type: 'nagad', balance: 75000 });
+    await walletsRepo.createQuickSpend({ label: 'Tea', amount: 4000, category: 'food' });
+    const exported = await exportBackupData();
+    const parsed = parseBackupJson(JSON.stringify(exported));
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.backup.schemaVersion).toBe(3);
+    expect(parsed.backup.manifest.counts.wallets).toBe(1);
+    expect(parsed.backup.manifest.counts.importantDates).toBe(1);
+
+    await profileRepo.wipeAllWorkspaceData();
+    expect(await walletsRepo.listWallets()).toHaveLength(0);
+    expect(await calendarRepo.listImportantDates()).toHaveLength(0);
+
+    await restoreBackupData(parsed.backup);
+    expect((await walletsRepo.listWallets())[0]?.name).toBe('Nagad');
+    expect((await walletsRepo.listQuickSpends())[0]?.label).toBe('Tea');
+    expect((await calendarRepo.listImportantDates())[0]?.title).toBe('Mom Birthday');
   });
 });

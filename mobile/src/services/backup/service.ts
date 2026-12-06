@@ -1,7 +1,16 @@
 import { Platform } from 'react-native';
 import { getDb } from '@/db/client';
 import { getProfile } from '@/db/repositories/profile';
-import type { BillRecurrence, ExpenseCategory, IouDirection, Priority, TaskRecurrence } from '@/types/api';
+import type {
+  BillRecurrence,
+  ExpenseCategory,
+  ImportantDateType,
+  IouDirection,
+  Priority,
+  TaskRecurrence,
+  WalletTransactionType,
+  WalletType,
+} from '@/types/api';
 import { todayString } from '@/utils/date';
 import { toMoneyInput } from '@/utils/money';
 import {
@@ -34,6 +43,10 @@ export async function exportBackupData(): Promise<BackupFile> {
     goalTransactions,
     ious,
     iouPayments,
+    wallets,
+    walletTransactions,
+    quickSpends,
+    importantDates,
   ] = await Promise.all([
     db.getAllAsync<{
       id: string; title: string; notes: string; priority: Priority;
@@ -44,7 +57,7 @@ export async function exportBackupData(): Promise<BackupFile> {
     }>('SELECT * FROM tasks ORDER BY created_at ASC'),
     db.getAllAsync<{
       id: string; amount: number; category: ExpenseCategory; note: string;
-      date: string; bill_id: string | null; receipt_uri: string | null;
+      date: string; bill_id: string | null; receipt_uri: string | null; wallet_id: string | null;
       created_at: string; updated_at: string;
     }>('SELECT * FROM expenses ORDER BY date DESC, id DESC'),
     db.getAllAsync<{ month: string; overall: number | null; created_at: string; updated_at: string }>(
@@ -100,6 +113,23 @@ export async function exportBackupData(): Promise<BackupFile> {
       id: string; iou_id: string; amount: number; note: string; date: string;
       expense_id: string | null; created_at: string;
     }>('SELECT * FROM iou_payments ORDER BY date ASC, created_at ASC'),
+    db.getAllAsync<{
+      id: string; name: string; type: WalletType; icon: string; color: string;
+      balance: number; created_at: string; updated_at: string;
+    }>('SELECT * FROM wallets ORDER BY created_at ASC'),
+    db.getAllAsync<{
+      id: string; type: WalletTransactionType; wallet_id: string; to_wallet_id: string | null;
+      amount: number; source: string; note: string; date: string; created_at: string;
+    }>('SELECT * FROM wallet_transactions ORDER BY date ASC, created_at ASC'),
+    db.getAllAsync<{
+      id: string; label: string; amount: number; category: ExpenseCategory;
+      wallet_id: string | null; note: string; created_at: string;
+    }>('SELECT * FROM quick_spends ORDER BY created_at ASC'),
+    db.getAllAsync<{
+      id: string; title: string; date: string; type: ImportantDateType;
+      repeats_yearly: number; reminder_days_before: number | null;
+      notes: string; created_at: string; updated_at: string;
+    }>('SELECT * FROM important_dates ORDER BY date ASC'),
   ]);
 
   const catsByMonth = new Map<string, { category: ExpenseCategory; limit: number }[]>();
@@ -166,6 +196,7 @@ export async function exportBackupData(): Promise<BackupFile> {
       date: e.date,
       billId: e.bill_id,
       receiptUri: e.receipt_uri,
+      walletId: e.wallet_id,
       createdAt: e.created_at,
       updatedAt: e.updated_at,
     })),
@@ -279,6 +310,47 @@ export async function exportBackupData(): Promise<BackupFile> {
       expenseId: p.expense_id,
       createdAt: p.created_at,
     })),
+    wallets: wallets.map((w) => ({
+      id: w.id,
+      name: w.name,
+      type: w.type,
+      icon: w.icon,
+      color: w.color,
+      balance: w.balance,
+      createdAt: w.created_at,
+      updatedAt: w.updated_at,
+    })),
+    walletTransactions: walletTransactions.map((tx) => ({
+      id: tx.id,
+      type: tx.type,
+      walletId: tx.wallet_id,
+      toWalletId: tx.to_wallet_id,
+      amount: tx.amount,
+      source: tx.source,
+      note: tx.note,
+      date: tx.date,
+      createdAt: tx.created_at,
+    })),
+    quickSpends: quickSpends.map((qs) => ({
+      id: qs.id,
+      label: qs.label,
+      amount: qs.amount,
+      category: qs.category,
+      walletId: qs.wallet_id,
+      note: qs.note,
+      createdAt: qs.created_at,
+    })),
+    importantDates: importantDates.map((ev) => ({
+      id: ev.id,
+      title: ev.title,
+      date: ev.date,
+      type: ev.type,
+      repeatsYearly: ev.repeats_yearly === 1,
+      reminderDaysBefore: ev.reminder_days_before,
+      notes: ev.notes,
+      createdAt: ev.created_at,
+      updatedAt: ev.updated_at,
+    })),
   };
 
   return buildBackupFile(data, 'local-sqlite');
@@ -295,6 +367,9 @@ export async function restoreBackupData(backup: BackupFile): Promise<void> {
 
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
+      DELETE FROM important_dates;
+      DELETE FROM quick_spends;
+      DELETE FROM wallet_transactions;
       DELETE FROM iou_payments;
       DELETE FROM ious;
       DELETE FROM goal_transactions;
@@ -309,6 +384,7 @@ export async function restoreBackupData(backup: BackupFile): Promise<void> {
       DELETE FROM budget_category_limits;
       DELETE FROM budgets;
       DELETE FROM expenses;
+      DELETE FROM wallets;
       DELETE FROM bills;
       DELETE FROM tasks;
     `);
@@ -328,6 +404,15 @@ export async function restoreBackupData(backup: BackupFile): Promise<void> {
       await db.runAsync(
         `INSERT INTO custom_categories (id, name, icon, color, created_at) VALUES (?, ?, ?, ?, ?)`,
         c.id, c.name, c.icon, c.color, c.createdAt,
+      );
+    }
+
+    // Insert wallets before expenses so expenses.wallet_id FK validates cleanly.
+    for (const w of data.wallets ?? []) {
+      await db.runAsync(
+        `INSERT INTO wallets (id, name, type, icon, color, balance, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        w.id, w.name, w.type, w.icon, w.color, w.balance, w.createdAt, w.updatedAt,
       );
     }
 
@@ -359,9 +444,9 @@ export async function restoreBackupData(backup: BackupFile): Promise<void> {
 
     for (const e of data.expenses) {
       await db.runAsync(
-        `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        e.id, e.amount, e.category, e.note, e.date, e.billId, e.receiptUri ?? null, e.createdAt, e.updatedAt,
+        `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, wallet_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        e.id, e.amount, e.category, e.note, e.date, e.billId, e.receiptUri ?? null, e.walletId ?? null, e.createdAt, e.updatedAt,
       );
     }
 
@@ -453,6 +538,30 @@ export async function restoreBackupData(backup: BackupFile): Promise<void> {
         `INSERT INTO iou_payments (id, iou_id, amount, note, date, expense_id, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         p.id, p.iouId, p.amount, p.note, p.date, p.expenseId, p.createdAt,
+      );
+    }
+
+    for (const tx of data.walletTransactions ?? []) {
+      await db.runAsync(
+        `INSERT INTO wallet_transactions (id, type, wallet_id, to_wallet_id, amount, source, note, date, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        tx.id, tx.type, tx.walletId, tx.toWalletId, tx.amount, tx.source, tx.note, tx.date, tx.createdAt,
+      );
+    }
+
+    for (const qs of data.quickSpends ?? []) {
+      await db.runAsync(
+        `INSERT INTO quick_spends (id, label, amount, category, wallet_id, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        qs.id, qs.label, qs.amount, qs.category, qs.walletId, qs.note, qs.createdAt,
+      );
+    }
+
+    for (const ev of data.importantDates ?? []) {
+      await db.runAsync(
+        `INSERT INTO important_dates (id, title, date, type, repeats_yearly, reminder_days_before, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ev.id, ev.title, ev.date, ev.type, ev.repeatsYearly ? 1 : 0, ev.reminderDaysBefore, ev.notes, ev.createdAt, ev.updatedAt,
       );
     }
 

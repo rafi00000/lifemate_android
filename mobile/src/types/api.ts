@@ -74,11 +74,13 @@ export interface Expense {
   date: DateString;
   bill: Id | null;
   receiptUri: string | null;
+  walletId: Id | null;
   createdAt: string;
 }
 
 export type ExpenseInput = Pick<Expense, 'amount' | 'category' | 'note' | 'date'> & {
   receiptUri?: string | null;
+  walletId?: Id | null;
 };
 
 export type BudgetState = 'ok' | 'warning' | 'over';
@@ -283,6 +285,8 @@ export interface MonthlyDigest {
   spendingTotal: Money;
   previousSpendingTotal: Money;
   spendingDeltaPct: number | null;
+  incomeTotal: Money;
+  netWalletBalance: Money;
   tasksCompleted: number;
   tasksTotalRelevant: number;
   taskCompletionRate: number | null;
@@ -297,6 +301,81 @@ export interface MonthlyDigest {
   netIOwe: Money;
 }
 
+export type WalletType = 'cash' | 'bkash' | 'nagad' | 'bank' | 'card' | 'other';
+
+export interface Wallet {
+  id: Id;
+  name: string;
+  type: WalletType;
+  icon: string;
+  color: string;
+  balance: Money;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type WalletTransactionType = 'income' | 'transfer' | 'adjustment';
+
+export interface WalletTransaction {
+  id: Id;
+  type: WalletTransactionType;
+  walletId: Id;
+  toWalletId: Id | null;
+  amount: Money;
+  source: string;
+  note: string;
+  date: DateString;
+  createdAt: string;
+}
+
+export interface QuickSpend {
+  id: Id;
+  label: string;
+  amount: Money;
+  category: ExpenseCategory;
+  walletId: Id | null;
+  note: string;
+  createdAt: string;
+}
+
+export type ImportantDateType = 'birthday' | 'anniversary' | 'exam' | 'renewal' | 'event';
+
+export interface ImportantDate {
+  id: Id;
+  title: string;
+  date: DateString;
+  type: ImportantDateType;
+  repeatsYearly: boolean;
+  reminderDaysBefore: number | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ImportantDateCountdown extends ImportantDate {
+  nextDate: DateString;
+  daysUntil: number;
+}
+
+export type CalendarItemKind = 'task' | 'bill' | 'iou' | 'goal' | 'event';
+
+export interface CalendarAgendaItem {
+  id: string;
+  kind: CalendarItemKind;
+  date: DateString;
+  title: string;
+  subtitle?: string;
+  amount?: Money;
+  done?: boolean;
+  color?: string;
+  targetId: Id;
+}
+
+export interface CalendarMonthAgenda {
+  month: string;
+  itemsByDate: Record<DateString, CalendarAgendaItem[]>;
+}
+
 export interface GlobalSearchResults {
   tasks: Task[];
   expenses: Expense[];
@@ -306,4 +385,5 @@ export interface GlobalSearchResults {
   habits: Habit[];
   goals: SavingsGoal[];
   ious: Iou[];
+  importantDates: ImportantDate[];
 }

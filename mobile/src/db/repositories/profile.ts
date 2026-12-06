@@ -72,6 +72,9 @@ export async function wipeAllWorkspaceData(): Promise<void> {
   const db = await getDb();
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
+      DELETE FROM important_dates;
+      DELETE FROM quick_spends;
+      DELETE FROM wallet_transactions;
       DELETE FROM iou_payments;
       DELETE FROM ious;
       DELETE FROM goal_transactions;
@@ -86,6 +89,7 @@ export async function wipeAllWorkspaceData(): Promise<void> {
       DELETE FROM budget_category_limits;
       DELETE FROM budgets;
       DELETE FROM expenses;
+      DELETE FROM wallets;
       DELETE FROM bills;
       DELETE FROM tasks;
     `);

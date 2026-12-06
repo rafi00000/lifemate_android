@@ -18,6 +18,7 @@ import { BillRow } from '@/features/bills/bill-row';
 import { PayBillSheet } from '@/features/bills/pay-bill-sheet';
 import { sectionBills } from '@/features/bills/sections';
 import { useToday } from '@/hooks/use-today';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { enterCard, makeStyles } from '@/theme';
 import type { Bill } from '@/types/api';
@@ -29,6 +30,7 @@ type View_ = 'upcoming' | 'paid';
 export default function BillsScreen() {
   const styles = useStyles();
   const today = useToday();
+  const { tr } = useI18n();
   const [view, setView] = useState<View_>('upcoming');
   const [paying, setPaying] = useState<Bill | null>(null);
   const unpaid = useBills('unpaid');
@@ -46,7 +48,7 @@ export default function BillsScreen() {
   return (
     <>
       <Screen withTabBar withFab onRefresh={() => Promise.all([unpaid.refetch(), view === 'paid' ? paid.refetch() : null])}>
-        <PageTitle title="Bills" subtitle="Subscriptions and due dates" />
+        <PageTitle title={tr('billsTitle')} subtitle={tr('billsSubtitle')} />
 
         {unpaid.data && unpaid.data.length > 0 ? (
           <Animated.View entering={enterCard(0)}>

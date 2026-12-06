@@ -36,9 +36,10 @@ import {
   syncReminders,
   type PermissionState,
 } from '@/services/notifications/reminders';
+import { useI18n } from '@/i18n';
 import { queryClient } from '@/services/query-client';
 import { useProfile } from '@/store/auth';
-import { usePreferences, type ThemeMode } from '@/store/preferences';
+import { usePreferences, type AppLanguage, type ThemeMode } from '@/store/preferences';
 import { makeStyles } from '@/theme';
 import { diffDays, formatDayMonth, formatTime, todayString } from '@/utils/date';
 import { formatMoney } from '@/utils/money';
@@ -48,11 +49,14 @@ type Sheet = 'name' | 'reminderTime' | null;
 
 export default function SettingsScreen() {
   const styles = useStyles();
+  const { tr } = useI18n();
   const profile = useProfile((s) => s.profile);
   const resetWorkspace = useProfile((s) => s.resetWorkspace);
   const refreshProfile = useProfile((s) => s.refreshProfile);
   const themeMode = usePreferences((s) => s.themeMode);
   const setThemeMode = usePreferences((s) => s.setThemeMode);
+  const language = usePreferences((s) => s.language);
+  const setLanguage = usePreferences((s) => s.setLanguage);
   const appLockEnabled = usePreferences((s) => s.appLockEnabled);
   const setAppLockEnabled = usePreferences((s) => s.setAppLockEnabled);
   const lastBackupAt = usePreferences((s) => s.lastBackupAt);
@@ -199,34 +203,52 @@ export default function SettingsScreen() {
       : `Last backup ${formatDayMonth(lastBackupAt.slice(0, 10))}`;
 
   return (
-    <Screen header={<StackHeader title="Settings" />}>
+    <Screen header={<StackHeader title={tr('settingsTitle')} />}>
       <Card style={styles.profile}>
         <Avatar name={profile?.name ?? '?'} size={56} />
         <View style={styles.flex}>
           <Text variant="headline">{profile?.name}</Text>
           <Text variant="callout" tone="textSecondary">
-            Stored locally on this device · Offline ready
+            {tr('storedLocally')}
           </Text>
         </View>
       </Card>
 
-      <Group title="Personal">
-        <Row icon="user" label="Name" value={profile?.name} onPress={() => setSheet('name')} />
+      <Group title={tr('groupLanguage')}>
+        <View style={styles.padded}>
+          <SegmentedControl<AppLanguage>
+            value={language}
+            onChange={setLanguage}
+            accessibilityLabel="Language"
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'bn', label: 'বাংলা' },
+            ]}
+          />
+        </View>
+      </Group>
+
+      <Group title={tr('groupPersonal')}>
+        <Row icon="user" label={tr('rowName')} value={profile?.name} onPress={() => setSheet('name')} />
         <Divider inset={52} />
         <Row
           icon="clock"
-          label="Morning reminder time"
+          label={tr('rowMorningReminder')}
           value={formatTime(profile?.defaultReminderTime ?? '09:00')}
           onPress={() => setSheet('reminderTime')}
         />
         <Divider inset={52} />
-        <Row icon="tag" label="Manage categories" onPress={() => router.push('/categories' as never)} />
+        <Row icon="credit-card" label={tr('rowWallets')} onPress={() => router.push('/wallets' as never)} />
+        <Divider inset={52} />
+        <Row icon="calendar" label={tr('rowCalendar')} onPress={() => router.push('/calendar' as never)} />
+        <Divider inset={52} />
+        <Row icon="tag" label={tr('rowManageCategories')} onPress={() => router.push('/categories' as never)} />
       </Group>
 
-      <Group title="Reminders">
+      <Group title={tr('groupReminders')}>
         <Row
           icon="bell"
-          label="Notifications"
+          label={tr('rowNotifications')}
           trailing={
             permission === 'granted' ? (
               <Pill label="On" tone="success" icon="check" />
@@ -253,10 +275,10 @@ export default function SettingsScreen() {
         ) : null}
       </Group>
 
-      <Group title="Privacy">
+      <Group title={tr('groupPrivacy')}>
         <Row
           icon="lock"
-          label="Biometric / PIN app lock"
+          label={tr('rowAppLock')}
           trailing={<Switch value={appLockEnabled} onValueChange={(v) => void toggleAppLock(v)} accessibilityLabel="Biometric or PIN app lock" />}
         />
         <Text variant="caption" tone="textSecondary" style={styles.hint}>
@@ -264,10 +286,10 @@ export default function SettingsScreen() {
         </Text>
       </Group>
 
-      <Group title="Data & Backup">
+      <Group title={tr('groupBackup')}>
         <Row
           icon="shield"
-          label="Backup status"
+          label={tr('rowBackupStatus')}
           trailing={
             <Pill
               label={backupStatusText}
@@ -276,47 +298,47 @@ export default function SettingsScreen() {
           }
         />
         <Divider inset={52} />
-        <Row icon="download" label="Export backup (JSON)" value={busy === 'json' ? 'Exporting…' : undefined} onPress={() => !busy && void runBackupJson()} />
+        <Row icon="download" label={tr('rowExportJson')} value={busy === 'json' ? 'Exporting…' : undefined} onPress={() => !busy && void runBackupJson()} />
         <Divider inset={52} />
-        <Row icon="database" label="Export SQLite snapshot (.db)" value={busy === 'db' ? 'Saving…' : undefined} onPress={() => !busy && void runBackupSqlite()} />
+        <Row icon="database" label={tr('rowExportDb')} value={busy === 'db' ? 'Saving…' : undefined} onPress={() => !busy && void runBackupSqlite()} />
         <Divider inset={52} />
-        <Row icon="upload" label="Restore from backup" value={busy === 'restore' ? 'Reading…' : undefined} onPress={() => !busy && void runRestore()} />
+        <Row icon="upload" label={tr('rowRestore')} value={busy === 'restore' ? 'Reading…' : undefined} onPress={() => !busy && void runRestore()} />
         <Divider inset={52} />
-        <Row icon="file-text" label="Export expenses (CSV)" value={busy === 'csv' ? 'Exporting…' : undefined} onPress={() => !busy && void runExportCsv()} />
+        <Row icon="file-text" label={tr('rowExportCsv')} value={busy === 'csv' ? 'Exporting…' : undefined} onPress={() => !busy && void runExportCsv()} />
         <Divider inset={52} />
-        <Row icon="check-circle" label="Verify database integrity" value={busy === 'check' ? 'Checking…' : undefined} onPress={() => !busy && void runIntegrityCheck()} />
+        <Row icon="check-circle" label={tr('rowVerifyDb')} value={busy === 'check' ? 'Checking…' : undefined} onPress={() => !busy && void runIntegrityCheck()} />
       </Group>
 
-      <Group title="Appearance">
+      <Group title={tr('groupAppearance')}>
         <View style={styles.padded}>
           <SegmentedControl<ThemeMode>
             value={themeMode}
             onChange={setThemeMode}
             accessibilityLabel="Theme"
             options={[
-              { value: 'system', label: 'System' },
-              { value: 'light', label: 'Light' },
-              { value: 'dark', label: 'Dark' },
+              { value: 'system', label: tr('themeSystem') },
+              { value: 'light', label: tr('themeLight') },
+              { value: 'dark', label: tr('themeDark') },
             ]}
           />
         </View>
       </Group>
 
-      <Group title="Help">
-        <Row icon="compass" label="Help & guide" onPress={() => router.push('/guide')} />
+      <Group title={tr('groupHelp')}>
+        <Row icon="compass" label={tr('rowHelpGuide')} onPress={() => router.push('/guide')} />
         <Divider inset={52} />
-        <Row icon="play-circle" label="Replay welcome tour" onPress={() => router.push('/welcome-tour')} />
+        <Row icon="play-circle" label={tr('rowReplayTour')} onPress={() => router.push('/welcome-tour')} />
       </Group>
 
-      <Group title="About">
-        <Row icon="info" label="Version" value={Constants.expoConfig?.version ?? '1.0.0'} />
+      <Group title={tr('groupAbout')}>
+        <Row icon="info" label={tr('rowVersion')} value={Constants.expoConfig?.version ?? '3.0.0'} />
         <Divider inset={52} />
-        <Row icon="hard-drive" label="Storage engine" value="Local SQLite (WAL)" />
+        <Row icon="hard-drive" label={tr('rowStorageEngine')} value="Local SQLite (WAL)" />
       </Group>
 
       <View style={styles.actions}>
         <Button
-          label="Reset all local data"
+          label={tr('resetAllData')}
           variant="ghost"
           icon="trash-2"
           fullWidth

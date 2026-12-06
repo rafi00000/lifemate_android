@@ -3,9 +3,11 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type AppLanguage = 'en' | 'bn';
 
 interface PreferencesState {
   themeMode: ThemeMode;
+  language: AppLanguage;
   /** Whether we've already explained notifications before asking the OS. */
   notificationsPrimed: boolean;
   /** Set right after first-time setup: the welcome tour opens once. */
@@ -17,6 +19,7 @@ interface PreferencesState {
   /** True once AsyncStorage hydration finishes (prevents cold-start theme flash). */
   hydrated: boolean;
   setThemeMode: (mode: ThemeMode) => void;
+  setLanguage: (lang: AppLanguage) => void;
   setNotificationsPrimed: (value: boolean) => void;
   setWelcomeTourPending: (value: boolean) => void;
   setAppLockEnabled: (value: boolean) => void;
@@ -28,12 +31,14 @@ export const usePreferences = create<PreferencesState>()(
   persist(
     (set) => ({
       themeMode: 'system',
+      language: 'en',
       notificationsPrimed: false,
       welcomeTourPending: false,
       appLockEnabled: false,
       lastBackupAt: null,
       hydrated: false,
       setThemeMode: (themeMode) => set({ themeMode }),
+      setLanguage: (language) => set({ language }),
       setNotificationsPrimed: (notificationsPrimed) => set({ notificationsPrimed }),
       setWelcomeTourPending: (welcomeTourPending) => set({ welcomeTourPending }),
       setAppLockEnabled: (appLockEnabled) => set({ appLockEnabled }),
@@ -45,6 +50,7 @@ export const usePreferences = create<PreferencesState>()(
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (state) => ({
         themeMode: state.themeMode,
+        language: state.language,
         notificationsPrimed: state.notificationsPrimed,
         welcomeTourPending: state.welcomeTourPending,
         appLockEnabled: state.appLockEnabled,

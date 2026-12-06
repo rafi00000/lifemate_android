@@ -17,6 +17,7 @@ import { Text } from '@/components/ui/text';
 import { BillRow } from '@/features/bills/bill-row';
 import { PayBillSheet } from '@/features/bills/pay-bill-sheet';
 import { useAllCategories } from '@/features/categories/api';
+import { useUpcomingCountdowns } from '@/features/calendar/api';
 import { useDashboard } from '@/features/dashboard/api';
 import { QuickActions } from '@/features/dashboard/quick-actions';
 import { QuickAddGrocerySheet } from '@/features/groceries/quick-add-item-sheet';
@@ -27,17 +28,19 @@ import { QuickAddTaskSheet } from '@/features/tasks/quick-add-sheet';
 import { TaskRow } from '@/features/tasks/task-row';
 import { useTaskActions } from '@/features/tasks/use-task-actions';
 import { useToday } from '@/hooks/use-today';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { useProfile } from '@/store/auth';
 import { enterCard, makeStyles, useTheme } from '@/theme';
 import type { Bill, Dashboard } from '@/types/api';
-import { daysInMonth, formatLongDate, formatMonth, greetingFor, parseParts } from '@/utils/date';
+import { daysInMonth, formatDayMonth, formatLongDate, formatMonth, parseParts } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { formatMoney } from '@/utils/money';
 
 export default function TodayScreen() {
   const styles = useStyles();
   const today = useToday();
+  const { tr, greeting } = useI18n();
   const user = useProfile((s) => s.profile);
   const dashboard = useDashboard(today);
   const [sheet, setSheet] = useState<'task' | 'expense' | 'grocery' | null>(null);
@@ -55,18 +58,24 @@ export default function TodayScreen() {
               {formatLongDate(today)}
             </Text>
             <Text variant="display" accessibilityRole="header" style={styles.greeting} numberOfLines={2}>
-              {greetingFor()}, {firstName}
+              {greeting()}, {firstName}
             </Text>
           </View>
           <View style={styles.headerRight}>
             <IconButton
+              icon="calendar"
+              label="Calendar and important dates"
+              size={40}
+              onPress={() => router.push('/calendar' as never)}
+            />
+            <IconButton
               icon="search"
               label="Search everything"
-              size={44}
+              size={40}
               onPress={() => router.push('/search' as never)}
             />
             <Pressable onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Profile and settings" hitSlop={8}>
-              <Avatar name={user?.name ?? '?'} size={44} />
+              <Avatar name={user?.name ?? '?'} size={42} />
             </Pressable>
           </View>
         </Animated.View>
@@ -84,10 +93,10 @@ export default function TodayScreen() {
             <Animated.View entering={enterCard(2)} style={styles.quick}>
               <QuickActions
                 actions={[
-                  { key: 'task', label: 'Task', icon: 'check-circle', onPress: () => setSheet('task') },
-                  { key: 'expense', label: 'Expense', icon: 'credit-card', onPress: () => setSheet('expense') },
-                  { key: 'bill', label: 'Bill', icon: 'calendar', onPress: () => router.push('/bill-editor') },
-                  { key: 'grocery', label: 'Grocery', icon: 'shopping-cart', onPress: () => setSheet('grocery') },
+                  { key: 'task', label: tr('quickTask'), icon: 'check-circle', onPress: () => setSheet('task') },
+                  { key: 'expense', label: tr('quickExpense'), icon: 'credit-card', onPress: () => setSheet('expense') },
+                  { key: 'bill', label: tr('quickBill'), icon: 'calendar', onPress: () => router.push('/bill-editor') },
+                  { key: 'grocery', label: tr('quickGrocery'), icon: 'shopping-cart', onPress: () => setSheet('grocery') },
                 ]}
               />
             </Animated.View>
@@ -96,6 +105,7 @@ export default function TodayScreen() {
 
             <TodayTasks data={d} today={today} onAdd={() => setSheet('task')} />
             <TodayHabits today={today} />
+            <TodayCountdowns today={today} />
             <Animated.View entering={enterCard(4)}>
               <MoneyCard data={d} today={today} />
             </Animated.View>
@@ -124,6 +134,7 @@ const isBrandNew = (d: Dashboard) =>
 function DayOverview({ data }: { data: Dashboard }) {
   const t = useTheme();
   const styles = useStyles();
+  const { tr } = useI18n();
   const { overdueCount, dueTodayCount, completedTodayCount } = data.tasks;
   const total = dueTodayCount + overdueCount + completedTodayCount;
   const ratio = total > 0 ? completedTodayCount / total : 0;
@@ -131,15 +142,15 @@ function DayOverview({ data }: { data: Dashboard }) {
 
   const headline =
     total === 0
-      ? 'A clear day'
+      ? tr('clearDay')
       : left === 0
-        ? 'All done for today'
+        ? tr('allDoneToday')
         : `${left} task${left === 1 ? '' : 's'} left today`;
   const support =
     total === 0
-      ? 'Nothing is due. Add something, or simply enjoy it.'
+      ? tr('clearDaySupport')
       : left === 0
-        ? 'Lovely work. Everything due today is complete.'
+        ? tr('allDoneSupport')
         : overdueCount > 0
           ? `Including ${overdueCount} from earlier. One step at a time.`
           : `${completedTodayCount} of ${total} done so far.`;
@@ -171,17 +182,18 @@ function DayOverview({ data }: { data: Dashboard }) {
 
 function TodayTasks({ data, today, onAdd }: { data: Dashboard; today: string; onAdd: () => void }) {
   const styles = useStyles();
+  const { tr } = useI18n();
   const { onToggle, onOpen } = useTaskActions();
   const items = data.tasks.items;
   return (
     <Animated.View entering={enterCard(3)}>
-      <SectionHeader title="Today’s tasks" actionLabel="See all" onAction={() => router.push('/tasks')} />
+      <SectionHeader title={tr('todaysTasks')} actionLabel={tr('seeAll')} onAction={() => router.push('/tasks')} />
       <Card padded={false}>
         {items.length === 0 ? (
           <Pressable style={styles.inlineEmpty} onPress={onAdd} accessibilityRole="button" accessibilityLabel="Add a task for today">
             <Icon name="plus-circle" size={20} tone="primary" />
             <Text variant="callout" tone="textSecondary" style={styles.flex}>
-              Nothing due today. Tap to plan something.
+              {tr('nothingDueToday')}
             </Text>
           </Pressable>
         ) : (
@@ -201,6 +213,7 @@ function TodayTasks({ data, today, onAdd }: { data: Dashboard; today: string; on
 
 function TodayHabits({ today }: { today: string }) {
   const styles = useStyles();
+  const { tr } = useI18n();
   const habits = useHabits(today);
   const toggle = useToggleHabit();
   const list = habits.data ?? [];
@@ -209,9 +222,9 @@ function TodayHabits({ today }: { today: string }) {
   return (
     <Animated.View entering={enterCard(3)}>
       <SectionHeader
-        title="Daily habits"
+        title={tr('dailyHabits')}
         meta={list.length > 0 ? `${doneCount}/${list.length}` : undefined}
-        actionLabel={list.length > 0 ? 'Streaks' : 'Explore'}
+        actionLabel={list.length > 0 ? tr('streaks') : tr('explore')}
         onAction={() => router.push('/habits' as never)}
       />
       <Card padded={false}>
@@ -223,7 +236,7 @@ function TodayHabits({ today }: { today: string }) {
             accessibilityLabel="Start tracking daily habits">
             <Icon name="activity" size={20} tone="primary" />
             <Text variant="callout" tone="textSecondary" style={styles.flex}>
-              Build daily streaks — water, walking, reading.
+              {tr('habitsEmptyPrompt')}
             </Text>
             <Icon name="chevron-right" size={18} tone="textTertiary" />
           </Pressable>
@@ -260,9 +273,48 @@ function TodayHabits({ today }: { today: string }) {
   );
 }
 
+function TodayCountdowns({ today }: { today: string }) {
+  const styles = useStyles();
+  const { tr } = useI18n();
+  const countdowns = useUpcomingCountdowns(today);
+  const soon = (countdowns.data ?? []).filter((c) => c.daysUntil >= 0 && c.daysUntil <= 30).slice(0, 3);
+  if (soon.length === 0) return null;
+
+  return (
+    <Animated.View entering={enterCard(3)}>
+      <SectionHeader title={tr('upcomingEvents')} actionLabel={tr('calendar')} onAction={() => router.push('/calendar' as never)} />
+      <Card padded={false}>
+        <View style={styles.cardInner}>
+          {soon.map((ev, i) => (
+            <View key={ev.id}>
+              {i > 0 ? <Divider inset={38} /> : null}
+              <Pressable style={styles.habitRow} onPress={() => router.push('/calendar' as never)} accessibilityRole="button" accessibilityLabel={ev.title}>
+                <Icon name="gift" size={18} tone="accent" />
+                <View style={styles.flex}>
+                  <Text variant="bodyMedium" numberOfLines={1}>
+                    {ev.title}
+                  </Text>
+                  <Text variant="caption" tone="textSecondary">
+                    {formatDayMonth(ev.nextDate, today)}
+                  </Text>
+                </View>
+                <Pill
+                  label={ev.daysUntil === 0 ? 'Today!' : ev.daysUntil === 1 ? 'Tomorrow' : `In ${ev.daysUntil}d`}
+                  tone={ev.daysUntil === 0 ? 'success' : ev.daysUntil <= 7 ? 'warning' : 'primary'}
+                />
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      </Card>
+    </Animated.View>
+  );
+}
+
 function MoneyCard({ data, today }: { data: Dashboard; today: string }) {
   const t = useTheme();
   const styles = useStyles();
+  const { tr } = useI18n();
   const { getMeta, metaMap } = useAllCategories();
   const { spending } = data;
   const budget = spending.overallBudget;
@@ -272,7 +324,7 @@ function MoneyCard({ data, today }: { data: Dashboard; today: string }) {
 
   return (
     <>
-      <SectionHeader title="Spending" actionLabel="Details" onAction={() => router.push('/money')} />
+      <SectionHeader title={tr('spending')} actionLabel={tr('details')} onAction={() => router.push('/money')} />
       {/* Not pressable as a whole: it contains its own action, and nested buttons
           are unreachable for screen readers. "Details" above opens Money. */}
       <Card>
@@ -346,14 +398,15 @@ function UpcomingBills({
   onOpen: (bill: Bill) => void;
 }) {
   const styles = useStyles();
+  const { tr } = useI18n();
   const { bills } = data;
   if (bills.upcoming.length === 0) return null;
   return (
     <Animated.View entering={enterCard(5)}>
       <SectionHeader
-        title="Upcoming bills"
+        title={tr('upcomingBills')}
         meta={bills.overdueCount ? `${bills.overdueCount} overdue` : undefined}
-        actionLabel="See all"
+        actionLabel={tr('seeAll')}
         onAction={() => router.push('/bills')}
       />
       <Card padded={false}>
@@ -372,12 +425,13 @@ function UpcomingBills({
 
 function Groceries({ data }: { data: Dashboard }) {
   const styles = useStyles();
+  const { tr } = useI18n();
   const { groceries } = data;
   if (groceries.pendingCount === 0) return null;
   const first = groceries.lists[0];
   return (
     <Animated.View entering={enterCard(6)}>
-      <SectionHeader title="To buy" meta={`${groceries.pendingCount} item${groceries.pendingCount === 1 ? '' : 's'}`} actionLabel="Lists" onAction={() => router.push('/lists')} />
+      <SectionHeader title={tr('toBuy')} meta={`${groceries.pendingCount} item${groceries.pendingCount === 1 ? '' : 's'}`} actionLabel={tr('tabLists')} onAction={() => router.push('/lists')} />
       <Card
         onPress={() => (first ? router.push({ pathname: '/grocery/[id]', params: { id: first.id } }) : router.push('/lists'))}
         accessibilityLabel={`${groceries.pendingCount} grocery items to buy`}

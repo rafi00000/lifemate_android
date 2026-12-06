@@ -59,4 +59,13 @@ export const qk = {
   digest: (month: string, today: string) => ['digest', month, today] as const,
   digestAll: ['digest'] as const,
   search: (q: string) => ['global-search', q] as const,
+  wallets: ['wallets'] as const,
+  walletTransactions: ['wallet-transactions'] as const,
+  monthIncome: (month: string) => ['month-income', month] as const,
+  monthIncomeAll: ['month-income'] as const,
+  quickSpends: ['quick-spends'] as const,
+  importantDates: (today: string) => ['important-dates', today] as const,
+  importantDatesAll: ['important-dates'] as const,
+  calendarAgenda: (month: string) => ['calendar-agenda', month] as const,
+  calendarAll: ['calendar-agenda'] as const,
 };

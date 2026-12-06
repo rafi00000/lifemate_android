@@ -10,6 +10,7 @@ import { ReceiptPicker } from '@/components/ui/receipt-picker';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { useAllCategories } from '@/features/categories/api';
+import { useWallets } from '@/features/wallets/api';
 import { errorMessage } from '@/services/api/errors';
 import { makeStyles } from '@/theme';
 import type { ExpenseCategory } from '@/types/api';
@@ -40,9 +41,11 @@ function AddExpenseForm({ onClose, defaultDate }: { onClose: () => void; default
   const toast = useToast();
   const create = useCreateExpense();
   const { options: categoryOptions } = useAllCategories();
+  const wallets = useWallets();
   const [today] = useState(todayString);
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<ExpenseCategory | null>(null);
+  const [walletId, setWalletId] = useState<string>('none');
   const [date, setDate] = useState(defaultDate ?? today);
   const [pickDate, setPickDate] = useState(false);
   const [note, setNote] = useState('');
@@ -59,7 +62,7 @@ function AddExpenseForm({ onClose, defaultDate }: { onClose: () => void; default
     if (next.amount || next.category || minor === null || !category) return;
 
     create.mutate(
-      { amount: minor, category, date, note: note.trim(), receiptUri },
+      { amount: minor, category, date, note: note.trim(), receiptUri, walletId: walletId === 'none' ? null : walletId },
       {
         onSuccess: ({ alerts }) => {
           onClose();
@@ -123,6 +126,15 @@ function AddExpenseForm({ onClose, defaultDate }: { onClose: () => void; default
         />
       ) : null}
       <TextField value={note} onChangeText={setNote} placeholder="Note (optional), e.g. Lunch at campus" maxLength={200} icon="edit-3" />
+      {wallets.data && wallets.data.length > 0 ? (
+        <ChipGroup
+          scroll
+          accessibilityLabel="Paid from wallet"
+          value={walletId}
+          onChange={setWalletId}
+          options={[{ value: 'none', label: 'No wallet' }, ...wallets.data.map((w) => ({ value: w.id, label: w.name }))]}
+        />
+      ) : null}
       <ReceiptPicker uri={receiptUri} onChange={setReceiptUri} />
       <Button label="Save expense" size="lg" fullWidth onPress={submit} loading={create.isPending} testID="expense-save" />
     </View>

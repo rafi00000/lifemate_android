@@ -285,6 +285,67 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_iou_payments_iou ON iou_payments (iou_id, date DESC, created_at DESC);
     `,
   },
+  {
+    version: 3,
+    name: 'v3_wallets_calendar',
+    sql: `
+      -- 1. Offline Wallets (Cash, bKash, Nagad, Bank, Card)
+      CREATE TABLE IF NOT EXISTS wallets (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0 AND length(name) <= 40),
+        type TEXT NOT NULL CHECK (type IN ('cash', 'bkash', 'nagad', 'bank', 'card', 'other')),
+        icon TEXT NOT NULL DEFAULT 'credit-card',
+        color TEXT NOT NULL DEFAULT '#4F7A6F',
+        balance INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      -- 2. Income, Transfers & Balance Adjustments
+      CREATE TABLE IF NOT EXISTS wallet_transactions (
+        id TEXT PRIMARY KEY,
+        type TEXT NOT NULL CHECK (type IN ('income', 'transfer', 'adjustment')),
+        wallet_id TEXT NOT NULL REFERENCES wallets(id) ON DELETE CASCADE,
+        to_wallet_id TEXT NULL REFERENCES wallets(id) ON DELETE SET NULL,
+        amount INTEGER NOT NULL CHECK (amount > 0 AND amount <= 100000000000),
+        source TEXT NOT NULL DEFAULT '' CHECK (length(source) <= 60),
+        note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 200),
+        date TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_wallet_tx_date ON wallet_transactions (date DESC, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_wallet_tx_wallet ON wallet_transactions (wallet_id, date DESC);
+
+      -- 3. 1-Tap Quick-Spend Shortcuts
+      CREATE TABLE IF NOT EXISTS quick_spends (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL CHECK (length(trim(label)) > 0 AND length(label) <= 40),
+        amount INTEGER NOT NULL CHECK (amount > 0 AND amount <= 100000000000),
+        category TEXT NOT NULL CHECK (length(trim(category)) > 0 AND length(category) <= 40),
+        wallet_id TEXT NULL REFERENCES wallets(id) ON DELETE SET NULL,
+        note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 150),
+        created_at TEXT NOT NULL
+      );
+
+      -- 4. Important Dates & Countdowns
+      CREATE TABLE IF NOT EXISTS important_dates (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL CHECK (length(trim(title)) > 0 AND length(title) <= 80),
+        date TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('birthday', 'anniversary', 'exam', 'renewal', 'event')),
+        repeats_yearly INTEGER NOT NULL DEFAULT 0 CHECK (repeats_yearly IN (0, 1)),
+        reminder_days_before INTEGER NULL,
+        notes TEXT NOT NULL DEFAULT '' CHECK (length(notes) <= 300),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_important_dates_date ON important_dates (date ASC);
+
+      -- 5. Optional wallet link on expenses (automatically updates wallet balances)
+      ALTER TABLE expenses ADD COLUMN wallet_id TEXT NULL REFERENCES wallets(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_expenses_wallet ON expenses (wallet_id);
+    `,
+  },
 ];
 
 export async function runMigrations(db: SqliteDatabase): Promise<void> {

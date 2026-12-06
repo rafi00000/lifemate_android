@@ -18,6 +18,7 @@ import { FormError } from '@/features/forms/form-error';
 import { FormSection } from '@/features/forms/form-section';
 import { useDeleteExpense, useExpense, useUpdateExpense } from '@/features/money/api';
 import { alertToast } from '@/features/money/budget-copy';
+import { useWallets } from '@/features/wallets/api';
 import { errorMessage } from '@/services/api/errors';
 import { deleteReceiptPhoto } from '@/services/receipts/storage';
 import type { Expense, ExpenseCategory } from '@/types/api';
@@ -57,10 +58,12 @@ function ExpenseForm({ expense }: { expense: Expense }) {
   const update = useUpdateExpense();
   const remove = useDeleteExpense();
   const { options: categoryOptions } = useAllCategories();
+  const wallets = useWallets();
   const confirm = useConfirm();
   const toast = useToast();
   const [amount, setAmount] = useState(toMoneyInput(expense.amount));
   const [category, setCategory] = useState<ExpenseCategory>(expense.category);
+  const [walletId, setWalletId] = useState<string>(expense.walletId ?? 'none');
   const [date, setDate] = useState(expense.date);
   const [note, setNote] = useState(expense.note);
   const [receiptUri, setReceiptUri] = useState<string | null>(expense.receiptUri);
@@ -72,7 +75,10 @@ function ExpenseForm({ expense }: { expense: Expense }) {
     setError(undefined);
     const oldReceipt = expense.receiptUri;
     update.mutate(
-      { id: expense.id, input: { amount: minor, category, date, note: note.trim(), receiptUri } },
+      {
+        id: expense.id,
+        input: { amount: minor, category, date, note: note.trim(), receiptUri, walletId: walletId === 'none' ? null : walletId },
+      },
       {
         onSuccess: ({ alerts }) => {
           if (oldReceipt && oldReceipt !== receiptUri) void deleteReceiptPhoto(oldReceipt);
@@ -119,6 +125,16 @@ function ExpenseForm({ expense }: { expense: Expense }) {
       <FormSection label="Category" icon="tag">
         <ChipGroup<ExpenseCategory> options={categoryOptions} value={category} onChange={setCategory} />
       </FormSection>
+      {wallets.data && wallets.data.length > 0 ? (
+        <FormSection label="Wallet" icon="credit-card">
+          <ChipGroup
+            scroll
+            value={walletId}
+            onChange={setWalletId}
+            options={[{ value: 'none', label: 'No wallet' }, ...wallets.data.map((w) => ({ value: w.id, label: w.name }))]}
+          />
+        </FormSection>
+      ) : null}
       <FormSection label={`Date · ${formatLongDate(date)}`} icon="calendar">
         <Calendar value={date} onChange={setDate} />
       </FormSection>

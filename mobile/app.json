@@ -2,7 +2,7 @@
   "expo": {
     "name": "LifeMate",
     "slug": "lifemate",
-    "version": "2.0.0",
+    "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "lifemate",
@@ -10,7 +10,7 @@
     "backgroundColor": "#F6F8F5",
     "android": {
       "package": "com.bubt.lifemate",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#4F7A6F",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
