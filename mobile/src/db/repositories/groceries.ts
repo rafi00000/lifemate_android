@@ -307,7 +307,7 @@ export async function restoreGroceryItems(listId: string, items: GroceryItem[]):
  */
 export async function checkoutCartToExpense(
   listId: string,
-  input: { amount: number; category: ExpenseCategory; date: string; note: string; clearCart: boolean },
+  input: { amount: number; category: ExpenseCategory; date: string; note: string; clearCart: boolean; walletId?: string | null },
 ): Promise<{ expense: Expense; removed: number; restoredItems: GroceryItem[]; alerts: BudgetAlert[] }> {
   if (!Number.isInteger(input.amount) || input.amount <= 0 || input.amount > 100_000_000_000) {
     throw new LocalDbError('VALIDATION', 'Enter a valid total amount.');
@@ -323,18 +323,28 @@ export async function checkoutCartToExpense(
   const expenseId = generateId();
   const now = new Date().toISOString();
 
+  const walletId = input.walletId ?? null;
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+      `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, wallet_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)`,
       expenseId,
       input.amount,
       input.category.trim(),
       input.note.trim().slice(0, 200),
       input.date,
+      walletId,
       now,
       now,
     );
+    if (walletId) {
+      await db.runAsync(
+        'UPDATE wallets SET balance = balance - ?, updated_at = ? WHERE id = ?',
+        input.amount,
+        now,
+        walletId,
+      );
+    }
     if (input.clearCart && boughtRows.length > 0) {
       await db.runAsync('DELETE FROM grocery_items WHERE list_id = ? AND purchased = 1', listId);
       await db.runAsync('UPDATE grocery_lists SET updated_at = ? WHERE id = ?', now, listId);

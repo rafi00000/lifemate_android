@@ -27,9 +27,9 @@ export function Chip({ label, selected = false, onPress, icon, accent, style, te
         haptics.selection();
         onPress?.();
       }}
-      pressedScale={0.94}
-      hitSlop={6}
-      accessibilityRole="button"
+      pressedScale={0.95}
+      hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
+      accessibilityRole="radio"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
       style={[styles.chip, selected ? styles.selected : styles.idle, style]}>
@@ -88,9 +88,10 @@ const useStyles = makeStyles((t) => ({
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: t.space.xs + 2,
-    height: 36,
-    paddingHorizontal: t.space.md + 2,
+    gap: t.space.xs2,
+    minHeight: 38,
+    paddingVertical: t.space.xs2,
+    paddingHorizontal: t.space.md2,
     borderRadius: t.radius.pill,
   },
   idle: { backgroundColor: t.colors.surfaceMuted },

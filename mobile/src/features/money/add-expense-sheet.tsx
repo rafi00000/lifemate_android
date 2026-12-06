@@ -87,6 +87,7 @@ function AddExpenseForm({ onClose, defaultDate }: { onClose: () => void; default
       <AmountInput value={amount} onChangeText={setAmount} error={errors.amount ?? errors.form} autoFocus />
       <View style={styles.group}>
         <ChipGroup<ExpenseCategory>
+          scroll
           accessibilityLabel="Category"
           options={categoryOptions}
           value={category}

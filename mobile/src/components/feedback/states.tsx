@@ -10,6 +10,7 @@ interface EmptyStateProps {
   title: string;
   message?: string;
   actionLabel?: string;
+  actionIcon?: IconName;
   onAction?: () => void;
   compact?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -19,7 +20,7 @@ interface EmptyStateProps {
  * Empty states explain what belongs here and offer the one action that
  * fills it, in an encouraging tone rather than an error tone.
  */
-export function EmptyState({ icon, title, message, actionLabel, onAction, compact, style }: EmptyStateProps) {
+export function EmptyState({ icon, title, message, actionLabel, actionIcon = 'plus', onAction, compact, style }: EmptyStateProps) {
   const styles = useStyles();
   return (
     <Animated.View entering={enterFade} style={[styles.container, compact && styles.compact, style]}>
@@ -37,29 +38,33 @@ export function EmptyState({ icon, title, message, actionLabel, onAction, compac
         </Text>
       ) : null}
       {actionLabel && onAction ? (
-        <Button label={actionLabel} onPress={onAction} variant="secondary" icon="plus" style={styles.action} />
+        <Button label={actionLabel} onPress={onAction} variant="secondary" icon={actionIcon} style={styles.action} />
       ) : null}
     </Animated.View>
   );
 }
 
 interface ErrorStateProps {
+  title?: string;
   message: string;
   onRetry?: () => void;
   retrying?: boolean;
   compact?: boolean;
+  style?: StyleProp<ViewStyle>;
 }
 
-export function ErrorState({ message, onRetry, retrying, compact }: ErrorStateProps) {
+export function ErrorState({ title = 'Couldn’t load this', message, onRetry, retrying, compact, style }: ErrorStateProps) {
   const t = useTheme();
   const styles = useStyles();
   return (
-    <Animated.View entering={enterFade} style={[styles.container, compact && styles.compact]} accessibilityRole="alert">
-      <View style={[styles.badge, { backgroundColor: t.colors.warningSoft }]}>
-        <Icon name="cloud-off" size={22} tone="warningText" />
+    <Animated.View entering={enterFade} style={[styles.container, compact && styles.compact, style]} accessibilityRole="alert">
+      <View style={[styles.halo, compact && styles.haloCompact]}>
+        <View style={[styles.badge, { backgroundColor: t.colors.warningSoft }]}>
+          <Icon name="alert-circle" size={compact ? 20 : 22} tone="warningText" />
+        </View>
       </View>
       <Text variant="cardTitle" align="center">
-        Couldn’t load this
+        {title}
       </Text>
       <Text variant="callout" tone="textSecondary" align="center" style={styles.message}>
         {message}
@@ -73,19 +78,19 @@ const useStyles = makeStyles((t) => ({
   container: { alignItems: 'center', paddingVertical: t.space.huge, paddingHorizontal: t.space.xxl, gap: t.space.sm },
   compact: { paddingVertical: t.space.xl },
   halo: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
+    width: 88,
+    height: 88,
+    borderRadius: 44,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: t.colors.surfaceMuted,
-    marginBottom: t.space.sm,
+    marginBottom: t.space.xs,
   },
   haloCompact: { width: 64, height: 64, borderRadius: 32 },
   badge: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: t.colors.primarySoft,

@@ -25,8 +25,8 @@ export function QuickActions({ actions }: { actions: QuickAction[] }) {
             haptics.light();
             a.onPress();
           }}
-          pressedScale={0.93}
-          accessibilityLabel={`Add ${a.label.toLowerCase()}`}
+          pressedScale={0.94}
+          accessibilityLabel={a.label}
           style={styles.action}>
           <View style={styles.icon}>
             <Icon name={a.icon} size={20} tone="primaryStrong" />
@@ -54,7 +54,7 @@ const useStyles = makeStyles((t) => ({
   icon: {
     width: 40,
     height: 40,
-    borderRadius: 14,
+    borderRadius: t.radius.sm,
     backgroundColor: t.colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',

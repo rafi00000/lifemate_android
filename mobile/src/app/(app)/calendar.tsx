@@ -3,7 +3,8 @@ import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useConfirm } from '@/components/feedback/dialog';
-import { EmptyState } from '@/components/feedback/states';
+import { SkeletonList } from '@/components/feedback/skeleton';
+import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { StackHeader } from '@/components/layout/headers';
 import { Screen } from '@/components/layout/screen';
@@ -15,19 +16,22 @@ import { Calendar as DatePickerCalendar } from '@/components/ui/date-picker';
 import { Fab } from '@/components/ui/fab';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { IconButton } from '@/components/ui/icon-button';
-import { Divider, IconBadge, Pill } from '@/components/ui/misc';
-import { Switch } from '@/components/ui/switch';
+import { ListRow } from '@/components/ui/list-row';
+import { Divider, Pill } from '@/components/ui/misc';
+import { SwitchRow } from '@/components/ui/switch-row';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import {
   useCreateImportantDate,
   useDeleteImportantDate,
+  useImportantDates,
   useMonthAgenda,
   useUpcomingCountdowns,
   useUpdateImportantDate,
 } from '@/features/calendar/api';
 import { FormError } from '@/features/forms/form-error';
 import { useToday } from '@/hooks/use-today';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { duration, enterCard, makeStyles, useTheme } from '@/theme';
 import type { CalendarAgendaItem, ImportantDate, ImportantDateType } from '@/types/api';
@@ -66,6 +70,7 @@ export default function CalendarScreen() {
   const t = useTheme();
   const styles = useStyles();
   const today = useToday();
+  const { tr } = useI18n();
   const currentMonth = monthKey(today);
 
   const [month, setMonth] = useState(currentMonth);
@@ -74,6 +79,7 @@ export default function CalendarScreen() {
 
   const agenda = useMonthAgenda(month);
   const countdowns = useUpcomingCountdowns(today);
+  const allEvents = useImportantDates();
 
   const days = useMemo(() => monthGrid(month, 6), [month]);
   const itemsByDate = useMemo(() => agenda.data?.itemsByDate ?? {}, [agenda.data]);
@@ -95,7 +101,7 @@ export default function CalendarScreen() {
         router.push('/goals' as never);
         break;
       case 'event': {
-        const found = countdownList.find((c) => c.id === item.targetId);
+        const found = (allEvents.data ?? countdownList).find((c) => c.id === item.targetId);
         if (found) setEditing(found);
         break;
       }
@@ -113,23 +119,23 @@ export default function CalendarScreen() {
         withFab
         header={
           <StackHeader
-            title="Calendar & Events"
+            title={tr('titleCalendar')}
             right={
               month !== currentMonth || selectedDate !== today ? (
-                <Button label="Today" variant="ghost" onPress={jumpToday} />
+                <Button label={tr('segToday')} size="sm" variant="ghost" onPress={jumpToday} />
               ) : undefined
             }
           />
         }
-        onRefresh={() => Promise.all([agenda.refetch(), countdowns.refetch()])}>
+        onRefresh={() => Promise.all([agenda.refetch(), countdowns.refetch(), allEvents.refetch()])}>
         <Animated.View entering={enterCard(0)}>
           <Card style={styles.calCard}>
             <View style={styles.monthRow}>
-              <IconButton icon="chevron-left" label="Previous month" size={36} onPress={() => setMonth(shiftMonth(month, -1))} />
-              <Text variant="headline" style={styles.monthLabel}>
+              <IconButton icon="chevron-left" label="Previous month" size={38} onPress={() => setMonth(shiftMonth(month, -1))} />
+              <Text variant="headline" style={styles.monthLabel} accessibilityLiveRegion="polite">
                 {formatMonth(month)}
               </Text>
-              <IconButton icon="chevron-right" label="Next month" size={36} onPress={() => setMonth(shiftMonth(month, 1))} />
+              <IconButton icon="chevron-right" label="Next month" size={38} onPress={() => setMonth(shiftMonth(month, 1))} />
             </View>
 
             <View style={styles.weekRow}>
@@ -157,7 +163,7 @@ export default function CalendarScreen() {
                       setSelectedDate(date);
                       if (!inMonth) setMonth(monthKey(date));
                     }}
-                    style={styles.cell}
+                    style={({ pressed }) => [styles.cell, pressed && { opacity: 0.72 }]}
                     accessibilityRole="button"
                     accessibilityLabel={`${formatLongDate(date)}${dayItems.length ? `, ${dayItems.length} items` : ''}`}
                     accessibilityState={{ selected }}>
@@ -165,13 +171,13 @@ export default function CalendarScreen() {
                       <Text
                         variant="callout"
                         color={selected ? t.colors.onPrimary : undefined}
-                        tone={!inMonth ? 'textTertiary' : isToday ? 'primary' : 'text'}
+                        tone={!inMonth ? 'textTertiary' : isToday ? 'primaryStrong' : 'text'}
                         style={!inMonth ? styles.faded : undefined}>
                         {Number(date.slice(8))}
                       </Text>
                     </View>
                     <View style={styles.dots}>
-                      {hasTask ? <View style={[styles.dot, { backgroundColor: selected ? t.colors.primary : t.colors.primary }]} /> : null}
+                      {hasTask ? <View style={[styles.dot, { backgroundColor: t.colors.primary }]} /> : null}
                       {hasMoney ? <View style={[styles.dot, { backgroundColor: t.colors.warning }]} /> : null}
                       {hasEvent ? <View style={[styles.dot, { backgroundColor: t.colors.accent }]} /> : null}
                     </View>
@@ -198,7 +204,13 @@ export default function CalendarScreen() {
             </Text>
           </View>
           <Card padded={false}>
-            {selectedItems.length === 0 ? (
+            {agenda.isPending && !agenda.data ? (
+              <View style={styles.skeletonPad}>
+                <SkeletonList count={2} />
+              </View>
+            ) : agenda.isError && !agenda.data ? (
+              <ErrorState compact message={errorMessage(agenda.error)} onRetry={() => void agenda.refetch()} />
+            ) : selectedItems.length === 0 ? (
               <View style={styles.emptyDay}>
                 <Icon name="sun" size={18} tone="textTertiary" />
                 <Text variant="callout" tone="textSecondary" style={styles.flex}>
@@ -206,31 +218,26 @@ export default function CalendarScreen() {
                 </Text>
               </View>
             ) : (
-              <View style={styles.cardInner}>
-                {selectedItems.map((item, i) => {
-                  const visual = agendaVisual(item, t.colors);
-                  return (
-                    <View key={item.id}>
-                      {i > 0 ? <Divider inset={52} /> : null}
-                      <Pressable style={styles.row} onPress={() => openAgendaItem(item)} accessibilityRole="button" accessibilityLabel={item.title}>
-                        <IconBadge icon={visual.icon} color={visual.color} size={36} />
-                        <View style={styles.flex}>
-                          <Text variant="bodyMedium" numberOfLines={1} tone={item.done ? 'textSecondary' : 'text'}>
-                            {item.title}
-                          </Text>
-                          <Text variant="caption" tone="textSecondary" numberOfLines={1}>
-                            {visual.label}
-                            {item.kind === 'task' && item.subtitle ? ` · ${formatTime(item.subtitle)}` : ''}
-                            {item.done ? ' · Done' : ''}
-                          </Text>
-                        </View>
-                        {item.amount ? <Text variant="amountSmall">{formatMoney(item.amount)}</Text> : null}
-                        <Icon name="chevron-right" size={16} tone="textTertiary" />
-                      </Pressable>
-                    </View>
-                  );
-                })}
-              </View>
+              selectedItems.map((item, i) => {
+                const visual = agendaVisual(item, t.colors);
+                const sub = [visual.label, item.kind === 'task' && item.subtitle ? formatTime(item.subtitle) : null, item.done ? 'Done' : null]
+                  .filter(Boolean)
+                  .join(' · ');
+                return (
+                  <View key={item.id}>
+                    {i > 0 ? <Divider inset={68} /> : null}
+                    <ListRow
+                      icon={visual.icon}
+                      iconColor={visual.color}
+                      title={item.title}
+                      subtitle={sub}
+                      value={item.amount ? formatMoney(item.amount) : undefined}
+                      muted={item.done}
+                      onPress={() => openAgendaItem(item)}
+                    />
+                  </View>
+                );
+              })
             )}
           </Card>
         </Animated.View>
@@ -240,9 +247,17 @@ export default function CalendarScreen() {
             <Text variant="overline" tone="textSecondary">
               Important dates & countdowns
             </Text>
-            <Button label="+ Add" variant="ghost" onPress={() => setEditing('new')} />
+            <Text variant="caption" tone="textTertiary">
+              {countdownList.length}
+            </Text>
           </View>
-          {countdownList.length === 0 ? (
+          {countdowns.isPending && !countdowns.data ? (
+            <Card>
+              <SkeletonList count={2} />
+            </Card>
+          ) : countdowns.isError && !countdowns.data ? (
+            <ErrorState compact message={errorMessage(countdowns.error)} onRetry={() => void countdowns.refetch()} />
+          ) : countdownList.length === 0 ? (
             <Card>
               <EmptyState
                 compact
@@ -255,30 +270,24 @@ export default function CalendarScreen() {
             </Card>
           ) : (
             <Card padded={false}>
-              <View style={styles.cardInner}>
-                {countdownList.map((ev, i) => {
-                  const meta = EVENT_TYPES.find((et) => et.value === ev.type) ?? EVENT_TYPES[4]!;
-                  const badge = countdownLabel(ev.daysUntil);
-                  return (
-                    <View key={ev.id}>
-                      {i > 0 ? <Divider inset={52} /> : null}
-                      <Pressable style={styles.row} onPress={() => setEditing(ev)} accessibilityRole="button" accessibilityLabel={ev.title}>
-                        <IconBadge icon={meta.icon} color={t.colors.accent} size={36} />
-                        <View style={styles.flex}>
-                          <Text variant="bodyMedium" numberOfLines={1}>
-                            {ev.title}
-                          </Text>
-                          <Text variant="caption" tone="textSecondary">
-                            {formatDayMonth(ev.nextDate, today)}
-                            {ev.repeatsYearly ? ' · Yearly' : ''}
-                          </Text>
-                        </View>
-                        <Pill label={badge.label} tone={badge.tone} />
-                      </Pressable>
-                    </View>
-                  );
-                })}
-              </View>
+              {countdownList.map((ev, i) => {
+                const meta = EVENT_TYPES.find((et) => et.value === ev.type) ?? EVENT_TYPES[4]!;
+                const badge = countdownLabel(ev.daysUntil);
+                return (
+                  <View key={ev.id}>
+                    {i > 0 ? <Divider inset={68} /> : null}
+                    <ListRow
+                      icon={meta.icon}
+                      iconColor={t.colors.accent}
+                      title={ev.title}
+                      subtitle={`${formatDayMonth(ev.nextDate, today)}${ev.repeatsYearly ? ' · Yearly' : ''}`}
+                      trailing={<Pill label={badge.label} tone={badge.tone} />}
+                      chevron={false}
+                      onPress={() => setEditing(ev)}
+                    />
+                  </View>
+                );
+              })}
             </Card>
           )}
         </Animated.View>
@@ -292,6 +301,7 @@ export default function CalendarScreen() {
         title={editing === 'new' ? 'New important date' : 'Edit important date'}>
         {editing !== null ? (
           <ImportantDateForm
+            key={editing === 'new' ? 'new' : editing.id}
             existing={editing === 'new' ? undefined : editing}
             defaultDate={selectedDate}
             onClose={() => setEditing(null)}
@@ -353,6 +363,7 @@ function ImportantDateForm({
   const [title, setTitle] = useState(existing?.title ?? '');
   const [type, setType] = useState<ImportantDateType>(existing?.type ?? 'birthday');
   const [date, setDate] = useState(existing?.date ?? defaultDate);
+  const [showCalendar, setShowCalendar] = useState(false);
   const [repeatsYearly, setRepeatsYearly] = useState(existing?.repeatsYearly ?? true);
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [error, setError] = useState<string>();
@@ -411,13 +422,17 @@ function ImportantDateForm({
       <TextField
         label="Title"
         value={title}
-        onChangeText={setTitle}
+        onChangeText={(v) => {
+          setTitle(v);
+          if (error) setError(undefined);
+        }}
         placeholder="e.g. Mom’s Birthday, Passport renewal, Final exam"
         maxLength={80}
         autoFocus={!existing}
       />
       <ChipGroup<ImportantDateType>
         scroll
+        accessibilityLabel="Event type"
         value={type}
         onChange={(next) => {
           setType(next);
@@ -430,22 +445,33 @@ function ImportantDateForm({
       />
       <View style={styles.pickerBlock}>
         <Text variant="label" tone="textSecondary">
-          Date ({formatLongDate(date)})
+          Date
         </Text>
-        <DatePickerCalendar value={date} onChange={setDate} />
+        <Button
+          label={showCalendar ? `Hide calendar · ${formatLongDate(date)}` : formatLongDate(date)}
+          icon="calendar"
+          variant="secondary"
+          onPress={() => setShowCalendar((s) => !s)}
+        />
+        {showCalendar ? (
+          <DatePickerCalendar
+            value={date}
+            onChange={(d) => {
+              setDate(d);
+              setShowCalendar(false);
+            }}
+          />
+        ) : null}
       </View>
-      <View style={styles.switchRow}>
-        <View style={styles.flex}>
-          <Text variant="callout">Repeats every year</Text>
-          <Text variant="caption" tone="textSecondary">
-            Great for birthdays and anniversaries
-          </Text>
-        </View>
-        <Switch value={repeatsYearly} onValueChange={setRepeatsYearly} accessibilityLabel="Repeats every year" />
-      </View>
+      <SwitchRow
+        label="Repeats every year"
+        description="Great for birthdays and anniversaries"
+        value={repeatsYearly}
+        onValueChange={setRepeatsYearly}
+      />
       <TextField label="Notes (optional)" value={notes} onChangeText={setNotes} placeholder="Gift idea, renewal link, location" maxLength={300} />
       <Button label={existing ? 'Save changes' : 'Save date'} size="lg" fullWidth loading={create.isPending || update.isPending} onPress={submit} />
-      {existing ? <Button label="Delete date" variant="ghost" icon="trash-2" fullWidth onPress={() => void destroy()} /> : null}
+      {existing ? <Button label="Delete date" variant="dangerGhost" icon="trash-2" fullWidth onPress={() => void destroy()} /> : null}
     </View>
   );
 }
@@ -458,27 +484,26 @@ const useStyles = makeStyles((t) => ({
   weekRow: { flexDirection: 'row' },
   weekday: { flex: 1, textAlign: 'center', paddingVertical: t.space.xs },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
-  cell: { width: `${100 / 7}%`, alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },
+  cell: { width: `${100 / 7}%`, alignItems: 'center', justifyContent: 'center', paddingVertical: t.space.xs },
   day: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   todayRing: { borderWidth: 1.5, borderColor: t.colors.primary },
   faded: { opacity: 0.4 },
-  dots: { flexDirection: 'row', gap: 3, height: 6, alignItems: 'center', marginTop: 2 },
+  dots: { flexDirection: 'row', gap: t.space.xxs + 1, height: 6, alignItems: 'center', marginTop: t.space.xxs },
   dot: { width: 5, height: 5, borderRadius: 2.5 },
-  legend: { flexDirection: 'row', justifyContent: 'center', gap: t.space.lg, marginTop: t.space.md, paddingTop: t.space.sm, borderTopWidth: 1, borderTopColor: t.colors.border },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  legend: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: t.space.lg,
+    marginTop: t.space.md,
+    paddingTop: t.space.sm,
+    borderTopWidth: 1,
+    borderTopColor: t.colors.border,
+  },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs2 },
   section: { marginTop: t.space.xl, gap: t.space.sm },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: t.space.xs },
-  cardInner: { paddingHorizontal: t.space.lg },
+  skeletonPad: { padding: t.space.lg },
   emptyDay: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, padding: t.space.lg },
-  row: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.md },
   sheet: { gap: t.space.lg, paddingBottom: t.space.xs },
   pickerBlock: { gap: t.space.sm },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: t.space.md,
-    backgroundColor: t.colors.surfaceMuted,
-    padding: t.space.md,
-    borderRadius: t.radius.md,
-  },
 }));

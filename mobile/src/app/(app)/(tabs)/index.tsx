@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -30,6 +31,7 @@ import { useTaskActions } from '@/features/tasks/use-task-actions';
 import { useToday } from '@/hooks/use-today';
 import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
+import { qk } from '@/services/query-client';
 import { useProfile } from '@/store/auth';
 import { enterCard, makeStyles, useTheme } from '@/theme';
 import type { Bill, Dashboard } from '@/types/api';
@@ -40,6 +42,7 @@ import { formatMoney } from '@/utils/money';
 export default function TodayScreen() {
   const styles = useStyles();
   const today = useToday();
+  const qc = useQueryClient();
   const { tr, greeting } = useI18n();
   const user = useProfile((s) => s.profile);
   const dashboard = useDashboard(today);
@@ -49,32 +52,48 @@ export default function TodayScreen() {
   const firstName = user?.name.split(' ')[0] ?? 'there';
   const d = dashboard.data;
 
+  const refreshAll = () =>
+    Promise.all([
+      dashboard.refetch(),
+      qc.invalidateQueries({ queryKey: qk.habits(today) }),
+      qc.invalidateQueries({ queryKey: qk.importantDates(today) }),
+    ]);
+
   return (
     <>
-      <Screen withTabBar onRefresh={() => dashboard.refetch()} testID="today-screen">
+      <Screen withTabBar onRefresh={refreshAll} testID="today-screen">
         <Animated.View entering={enterCard(0)} style={styles.header}>
           <View style={styles.flex}>
-            <Text variant="overline" tone="textSecondary">
-              {formatLongDate(today)}
-            </Text>
+            <Pressable
+              onPress={() => router.push('/calendar' as never)}
+              hitSlop={8}
+              style={({ pressed }) => [styles.datePill, pressed && styles.datePillPressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`${formatLongDate(today)}, open calendar`}>
+              <Icon name="calendar" size={12} tone="primary" />
+              <Text variant="overline" tone="primaryStrong">
+                {formatLongDate(today)}
+              </Text>
+              <Icon name="chevron-right" size={12} tone="primary" />
+            </Pressable>
             <Text variant="display" accessibilityRole="header" style={styles.greeting} numberOfLines={2}>
               {greeting()}, {firstName}
             </Text>
           </View>
           <View style={styles.headerRight}>
             <IconButton
-              icon="calendar"
-              label="Calendar and important dates"
-              size={40}
-              onPress={() => router.push('/calendar' as never)}
-            />
-            <IconButton
               icon="search"
               label="Search everything"
-              size={40}
+              variant="soft"
+              size={42}
               onPress={() => router.push('/search' as never)}
             />
-            <Pressable onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Profile and settings" hitSlop={8}>
+            <Pressable
+              onPress={() => router.push('/settings')}
+              accessibilityRole="button"
+              accessibilityLabel="Profile and settings"
+              hitSlop={8}
+              style={({ pressed }) => pressed && { opacity: 0.8 }}>
               <Avatar name={user?.name ?? '?'} size={42} />
             </Pressable>
           </View>
@@ -101,10 +120,14 @@ export default function TodayScreen() {
               />
             </Animated.View>
 
-            {isBrandNew(d) ? <GettingStarted onAddTask={() => setSheet('task')} onAddExpense={() => setSheet('expense')} /> : null}
-
-            <TodayTasks data={d} today={today} onAdd={() => setSheet('task')} />
-            <TodayHabits today={today} />
+            {isBrandNew(d) ? (
+              <GettingStarted onAddTask={() => setSheet('task')} onAddExpense={() => setSheet('expense')} />
+            ) : (
+              <>
+                <TodayTasks data={d} today={today} onAdd={() => setSheet('task')} />
+                <TodayHabits today={today} />
+              </>
+            )}
             <TodayCountdowns today={today} />
             <Animated.View entering={enterCard(4)}>
               <MoneyCard data={d} today={today} />
@@ -255,7 +278,11 @@ function TodayHabits({ today }: { today: string }) {
                       toggle.mutate({ habitId: h.id, date: today });
                     }}
                   />
-                  <Pressable style={styles.flex} onPress={() => router.push('/habits' as never)}>
+                  <Pressable
+                    style={styles.flex}
+                    onPress={() => router.push('/habits' as never)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open habit ${h.name}`}>
                     <Text variant="bodyMedium" numberOfLines={1} tone={h.completedToday ? 'textSecondary' : 'text'}>
                       {h.name}
                     </Text>
@@ -353,7 +380,7 @@ function MoneyCard({ data, today }: { data: Dashboard; today: string }) {
             accessibilityLabel="Set a monthly budget">
             <Icon name="target" size={16} tone="primary" />
             <Text variant="label" tone="primary">
-              Set a monthly budget
+              {tr('setMonthlyBudget')}
             </Text>
           </Pressable>
         )}
@@ -453,6 +480,7 @@ function Groceries({ data }: { data: Dashboard }) {
 
 function GettingStarted({ onAddTask, onAddExpense }: { onAddTask: () => void; onAddExpense: () => void }) {
   const styles = useStyles();
+  const { tr } = useI18n();
   const steps = [
     { icon: 'compass' as const, label: 'Take a 1-minute tour', onPress: () => router.push('/welcome-tour') },
     { icon: 'check-circle' as const, label: 'Add your first task', onPress: onAddTask },
@@ -462,7 +490,7 @@ function GettingStarted({ onAddTask, onAddExpense }: { onAddTask: () => void; on
   ];
   return (
     <Animated.View entering={enterCard(3)}>
-      <SectionHeader title="Let’s set up your day" />
+      <SectionHeader title={tr('setupDay')} />
       <Card padded={false}>
         {steps.map((s, i) => (
           <View key={s.label}>
@@ -499,8 +527,19 @@ function DashboardSkeleton() {
 const useStyles = makeStyles((t) => ({
   flex: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md, paddingTop: t.space.lg, paddingBottom: t.space.xl },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
-  greeting: { marginTop: t.space.xs },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  datePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: t.space.xs2,
+    paddingHorizontal: t.space.sm2,
+    paddingVertical: t.space.xs,
+    borderRadius: t.radius.pill,
+    backgroundColor: t.colors.primarySoft,
+  },
+  datePillPressed: { opacity: 0.72 },
+  greeting: { marginTop: t.space.sm },
   habitRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.md },
   hero: { flexDirection: 'row', alignItems: 'center', gap: t.space.xl, padding: t.space.xl },
   heroSupport: { marginTop: t.space.xs },

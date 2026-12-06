@@ -18,9 +18,8 @@ export const TAB_ICONS: Record<string, IconName> = {
 };
 
 /**
- * Floating tab bar. A soft sage pill glides behind the active icon, and the
- * active label gains weight and colour. Labels stay visible on every tab
- * (icons alone are ambiguous), and every target is at least 48dp.
+ * Floating tab bar on `surfaceRaised`. Snaps to initial tab on first layout
+ * (never slides in from tab 0) and glides smoothly on user tab switches.
  */
 export function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const t = useTheme();
@@ -28,26 +27,32 @@ export function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const [width, setWidth] = useState(0);
   const barRef = useRef<View>(null);
+  const initialized = useRef(false);
   const setTabBarRect = useSpotlight((s) => s.setTabBar);
   const count = state.routes.length;
   const slot = width / count;
   const x = useSharedValue(0);
 
   useEffect(() => {
-    if (slot > 0) x.set(withSpring(state.index * slot, spring.glide));
+    if (slot <= 0) return;
+    if (!initialized.current) {
+      initialized.current = true;
+      x.set(state.index * slot);
+    } else {
+      x.set(withSpring(state.index * slot, spring.glide));
+    }
   }, [state.index, slot, x]);
 
   const indicator = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
 
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+    <View pointerEvents="box-none" style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, t.space.sm2) }]}>
       <View
         ref={barRef}
         style={styles.bar}
         onLayout={(e: LayoutChangeEvent) => {
           setWidth(e.nativeEvent.layout.width);
-          // Window position lets the spotlight tour highlight individual tabs.
-          barRef.current?.measureInWindow((x, y, w, h) => setTabBarRect({ x, y, width: w, height: h }));
+          barRef.current?.measureInWindow((wx, wy, w, h) => setTabBarRect({ x: wx, y: wy, width: w, height: h }));
         }}
         accessibilityRole="tablist">
         {slot > 0 ? (
@@ -106,14 +111,14 @@ function TabItem({ label, icon, focused, color, onPress, onLongPress }: TabItemP
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
-      style={styles.item}
+      style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
       accessibilityRole="tab"
       accessibilityLabel={label}
       accessibilityState={{ selected: focused }}>
       <Animated.View style={iconStyle}>
         <Icon name={icon} size={21} color={color} />
       </Animated.View>
-      <Text variant="label" color={color} style={[styles.label, focused && styles.labelActive]} numberOfLines={1}>
+      <Text variant="tabLabel" color={color} style={focused ? styles.labelActive : undefined} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -125,8 +130,8 @@ const useStyles = makeStyles((t) => ({
   bar: {
     flexDirection: 'row',
     height: TAB_BAR_HEIGHT,
-    borderRadius: 24,
-    backgroundColor: t.colors.surface,
+    borderRadius: t.radius.xl,
+    backgroundColor: t.colors.surfaceRaised,
     alignSelf: 'center',
     width: '100%',
     maxWidth: 560,
@@ -138,10 +143,10 @@ const useStyles = makeStyles((t) => ({
     width: '78%',
     maxWidth: 76,
     height: 52,
-    borderRadius: 18,
+    borderRadius: t.radius.md,
     backgroundColor: t.colors.primarySoft,
   },
-  item: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  label: { fontSize: 11, lineHeight: 14 },
+  item: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: t.space.xxs + 1 },
+  itemPressed: { opacity: 0.72 },
   labelActive: { fontFamily: fonts.semibold },
 }));

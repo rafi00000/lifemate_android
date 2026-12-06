@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated, { useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
@@ -16,33 +16,36 @@ interface DonutChartProps {
   segments: DonutSegment[];
   size?: number;
   stroke?: number;
+  selectedKey?: string | null;
   children?: ReactNode;
   accessibilityLabel: string;
 }
 
 /**
- * Category share of spending. Segments sweep in together from 12 o'clock,
- * with a small gap between them so adjacent colours never blur together.
+ * Category share of spending. Sweeps in on initial mount and updates smoothly
+ * without flashing blank; preserves small non-zero slices with a 3px floor.
  */
-export function DonutChart({ segments, size = 168, stroke = 18, children, accessibilityLabel }: DonutChartProps) {
+export function DonutChart({ segments, size = 168, stroke = 18, selectedKey, children, accessibilityLabel }: DonutChartProps) {
   const t = useTheme();
   const total = segments.reduce((s, x) => s + x.value, 0);
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const progress = useSharedValue(0);
-  const gap = segments.length > 1 ? Math.min(6, c * 0.012) : 0;
+  const animatedOnce = useRef(false);
+  const gap = segments.length > 1 ? Math.min(5, c * 0.01) : 0;
 
-  const signature = segments.map((s) => `${s.key}:${s.value}`).join('|');
   useEffect(() => {
-    progress.set(0);
-    progress.set(withTiming(1, { duration: duration.progress + 200, easing: easing.inOut }));
-  }, [signature, progress]);
+    if (animatedOnce.current) return;
+    animatedOnce.current = true;
+    progress.set(withTiming(1, { duration: duration.progress + 160, easing: easing.inOut }));
+  }, [progress]);
 
-  // Each arc starts where the previous ones end (cumulative share of the ring).
   const arcs = segments.map((s, i) => {
     const before = segments.slice(0, i).reduce((sum, x) => sum + x.value, 0);
     const fraction = total > 0 ? s.value / total : 0;
-    return { ...s, length: Math.max(0, fraction * c - gap), start: total > 0 ? (before / total) * c : 0 };
+    const rawLen = fraction * c - gap;
+    const length = s.value > 0 ? Math.max(3, rawLen) : 0;
+    return { ...s, length, start: total > 0 ? (before / total) * c : 0 };
   });
 
   return (
@@ -50,12 +53,25 @@ export function DonutChart({ segments, size = 168, stroke = 18, children, access
       style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
       accessibilityRole="image"
       accessibilityLabel={accessibilityLabel}>
-      {/* Rotated via style (not an SVG origin attribute) so 12 o'clock is the start on every platform. */}
       <Svg width={size} height={size} style={{ position: 'absolute', transform: [{ rotate: '-90deg' }] }}>
         <Circle cx={size / 2} cy={size / 2} r={r} stroke={t.colors.track} strokeWidth={stroke} fill="none" />
-        {arcs.map((a) => (
-          <Arc key={a.key} cx={size / 2} r={r} stroke={stroke} color={a.color} length={a.length} start={a.start} circumference={c} progress={progress} />
-        ))}
+        {arcs.map((a) => {
+          const dimmed = selectedKey != null && selectedKey !== a.key;
+          return (
+            <Arc
+              key={a.key}
+              cx={size / 2}
+              r={r}
+              stroke={selectedKey === a.key ? stroke + 3 : stroke}
+              color={a.color}
+              opacity={dimmed ? 0.35 : 1}
+              length={a.length}
+              start={a.start}
+              circumference={c}
+              progress={progress}
+            />
+          );
+        })}
       </Svg>
       {children}
     </View>
@@ -67,13 +83,14 @@ interface ArcProps {
   r: number;
   stroke: number;
   color: string;
+  opacity: number;
   length: number;
   start: number;
   circumference: number;
   progress: ReturnType<typeof useSharedValue<number>>;
 }
 
-function Arc({ cx, r, stroke, color, length, start, circumference, progress }: ArcProps) {
+function Arc({ cx, r, stroke, color, opacity, length, start, circumference, progress }: ArcProps) {
   const animatedProps = useAnimatedProps(() => {
     const p = progress.get();
     const visible = length * p;
@@ -88,6 +105,7 @@ function Arc({ cx, r, stroke, color, length, start, circumference, progress }: A
       cy={cx}
       r={r}
       stroke={color}
+      strokeOpacity={opacity}
       strokeWidth={stroke}
       strokeLinecap="butt"
       fill="none"

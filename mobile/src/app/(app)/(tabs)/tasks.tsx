@@ -105,10 +105,10 @@ export default function TasksScreen() {
           value={filter}
           onChange={setFilter}
           options={[
-            { value: 'today', label: 'Today', count: counts.today + counts.overdue },
-            { value: 'upcoming', label: 'Upcoming', count: counts.upcoming },
-            { value: 'all', label: 'All' },
-            { value: 'done', label: 'Done' },
+            { value: 'today', label: tr('segToday'), count: counts.today + counts.overdue },
+            { value: 'upcoming', label: tr('segUpcoming'), count: counts.upcoming },
+            { value: 'all', label: tr('segAll') },
+            { value: 'done', label: tr('segDone') },
           ]}
         />
 
@@ -116,8 +116,9 @@ export default function TasksScreen() {
           <TextField
             value={search}
             onChangeText={setSearch}
-            placeholder="Search tasks…"
+            placeholder={tr('searchTasksPlaceholder')}
             icon="search"
+            clearable
             returnKeyType="search"
             accessibilityLabel="Search tasks"
           />
@@ -148,6 +149,9 @@ export default function TasksScreen() {
                 icon={hasFilters ? 'search' : 'check-circle'}
                 title={hasFilters ? 'No matching completed tasks' : EMPTY.done.title}
                 message={hasFilters ? 'Try clearing your search or priority filter.' : EMPTY.done.message}
+                actionLabel={hasFilters ? 'Clear filters' : undefined}
+                actionIcon="x"
+                onAction={hasFilters ? () => { setSearch(''); setPriority('all'); } : undefined}
               />
             ) : (
               <Animated.View entering={enterCard(0)}>
@@ -181,8 +185,9 @@ export default function TasksScreen() {
               icon={hasFilters ? 'search' : filter === 'today' ? 'sun' : 'inbox'}
               title={hasFilters ? 'No matching tasks' : EMPTY[filter].title}
               message={hasFilters ? 'Try clearing your search or priority filter.' : EMPTY[filter].message}
-              actionLabel={hasFilters ? undefined : 'Add a task'}
-              onAction={hasFilters ? undefined : () => setAdding(true)}
+              actionLabel={hasFilters ? 'Clear filters' : 'Add a task'}
+              actionIcon={hasFilters ? 'x' : 'plus'}
+              onAction={hasFilters ? () => { setSearch(''); setPriority('all'); } : () => setAdding(true)}
             />
           ) : (
             sections.map((section, si) => (
@@ -211,7 +216,7 @@ export default function TasksScreen() {
           )}
         </View>
       </Screen>
-      <Fab label="Add task" onPress={() => setAdding(true)} testID="tasks-fab" />
+      <Fab aboveTabBar label="Add task" onPress={() => setAdding(true)} testID="tasks-fab" />
       <QuickAddTaskSheet
         visible={adding}
         onClose={() => setAdding(false)}

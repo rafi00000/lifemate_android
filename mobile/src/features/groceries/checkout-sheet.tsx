@@ -5,12 +5,13 @@ import { AmountInput } from '@/components/ui/amount-input';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { ChipGroup } from '@/components/ui/chip';
-import { Switch } from '@/components/ui/switch';
+import { SwitchRow } from '@/components/ui/switch-row';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { useAllCategories } from '@/features/categories/api';
 import { FormError } from '@/features/forms/form-error';
 import { alertToast } from '@/features/money/budget-copy';
+import { useWallets } from '@/features/wallets/api';
 import { errorMessage } from '@/services/api/errors';
 import { makeStyles } from '@/theme';
 import type { ExpenseCategory, GroceryListDetail } from '@/types/api';
@@ -43,9 +44,11 @@ function CheckoutForm({ list, boughtCount, onClose }: Omit<CheckoutCartSheetProp
   const toast = useToast();
   const checkout = useCheckoutCart(list.id);
   const { options: categoryOptions } = useAllCategories();
+  const wallets = useWallets();
 
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('food');
+  const [walletId, setWalletId] = useState<string>('none');
   const [note, setNote] = useState(`${list.name} (${boughtCount} item${boughtCount === 1 ? '' : 's'})`);
   const [clearCart, setClearCart] = useState(true);
   const [error, setError] = useState<string>();
@@ -62,6 +65,7 @@ function CheckoutForm({ list, boughtCount, onClose }: Omit<CheckoutCartSheetProp
         date: todayString(),
         note: note.trim() || list.name,
         clearCart,
+        walletId: walletId === 'none' ? null : walletId,
       },
       {
         onSuccess: ({ alerts }) => {
@@ -102,15 +106,21 @@ function CheckoutForm({ list, boughtCount, onClose }: Omit<CheckoutCartSheetProp
         onChange={setCategory}
       />
       <TextField label="Note" value={note} onChangeText={setNote} maxLength={200} icon="edit-3" />
-      <View style={styles.toggle}>
-        <View style={styles.flex}>
-          <Text variant="bodyMedium">Clear {boughtCount} bought item{boughtCount === 1 ? '' : 's'}</Text>
-          <Text variant="caption" tone="textSecondary">
-            Empties the cart after logging the expense.
-          </Text>
-        </View>
-        <Switch value={clearCart} onValueChange={setClearCart} accessibilityLabel="Clear bought items after checkout" />
-      </View>
+      {wallets.data && wallets.data.length > 0 ? (
+        <ChipGroup
+          scroll
+          accessibilityLabel="Paid from wallet"
+          value={walletId}
+          onChange={setWalletId}
+          options={[{ value: 'none', label: 'No wallet' }, ...wallets.data.map((w) => ({ value: w.id, label: w.name }))]}
+        />
+      ) : null}
+      <SwitchRow
+        label={`Clear ${boughtCount} bought item${boughtCount === 1 ? '' : 's'}`}
+        description="Empties the cart after logging the expense."
+        value={clearCart}
+        onValueChange={setClearCart}
+      />
       <Button
         label="Log expense"
         icon="check-circle"

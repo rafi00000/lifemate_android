@@ -172,13 +172,23 @@ export default function GroceryListScreen() {
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 120 }]}
+        contentContainerStyle={[styles.content, { paddingBottom: 24 }]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} tintColor={t.colors.primary} colors={[t.colors.primary]} />
         }>
-        {!data ? (
+        {list.isPending && !data ? (
           <SkeletonList count={6} />
+        ) : !data ? (
+          <EmptyState
+            icon="shopping-cart"
+            title="List not found"
+            message="This grocery list may have been deleted."
+            actionLabel="Go back"
+            actionIcon="arrow-left"
+            onAction={() => goBack()}
+          />
         ) : (
           <>
             {items.length > 0 ? (
@@ -213,21 +223,16 @@ export default function GroceryListScreen() {
                   <Text variant="overline" tone="textSecondary">
                     In the cart · {bought.length}
                   </Text>
-                  <View style={styles.cartActions}>
-                    <Pressable onPress={() => setCheckoutOpen(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Checkout cart and log expense">
-                      <Text variant="label" tone="primary">
-                        Log expense
-                      </Text>
-                    </Pressable>
-                    <Text variant="label" tone="textTertiary">
-                      ·
+                  <Pressable
+                    onPress={() => void clearCart()}
+                    hitSlop={10}
+                    style={({ pressed }) => pressed && { opacity: 0.65 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear bought items">
+                    <Text variant="label" tone="textSecondary">
+                      Clear
                     </Text>
-                    <Pressable onPress={() => void clearCart()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear bought items">
-                      <Text variant="label" tone="textSecondary">
-                        Clear
-                      </Text>
-                    </Pressable>
-                  </View>
+                  </Pressable>
                 </View>
                 <Button
                   label={`Checkout cart (${bought.length}) → Log expense`}
@@ -319,11 +324,12 @@ function ListOptionsForm({
         label="Rename"
         variant="secondary"
         loading={pending}
+        disabled={!name.trim() || name.trim() === initialName}
         onPress={() => {
           if (name.trim()) onRename(name.trim());
         }}
       />
-      <Button label="Delete list" variant="ghost" icon="trash-2" onPress={onDelete} />
+      <Button label="Delete list" variant="dangerGhost" icon="trash-2" onPress={onDelete} />
     </View>
   );
 }

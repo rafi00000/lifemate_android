@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useConfirm } from '@/components/feedback/dialog';
+import { SkeletonList } from '@/components/feedback/skeleton';
+import { ErrorState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { StackHeader } from '@/components/layout/headers';
 import { Screen } from '@/components/layout/screen';
@@ -8,9 +10,10 @@ import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Fab } from '@/components/ui/fab';
-import { Icon, type IconName } from '@/components/ui/icon';
+import { type IconName } from '@/components/ui/icon';
 import { IconButton } from '@/components/ui/icon-button';
 import { Divider, IconBadge, Pill } from '@/components/ui/misc';
+import { ColorSwatchPicker, IconPicker } from '@/components/ui/pickers';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { CATEGORY_META, CUSTOM_CATEGORY_COLORS, CUSTOM_CATEGORY_ICONS } from '@/constants/categories';
@@ -20,19 +23,21 @@ import {
   useDeleteCustomCategory,
   useUpdateCustomCategory,
 } from '@/features/categories/api';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
-import { makeStyles, useTheme } from '@/theme';
+import { makeStyles } from '@/theme';
 import { EXPENSE_CATEGORIES, type CustomCategory } from '@/types/api';
 
 export default function CategoriesScreen() {
   const styles = useStyles();
+  const { tr } = useI18n();
   const custom = useCustomCategories();
   const remove = useDeleteCustomCategory();
   const confirm = useConfirm();
   const toast = useToast();
   const [editing, setEditing] = useState<CustomCategory | 'new' | null>(null);
 
-  const destroy = async (cat: CustomCategory) => {
+  const destroy = async (cat: CustomCategory, onDone?: () => void) => {
     const ok = await confirm({
       title: `Delete “${cat.name}”?`,
       message: 'Existing expenses and bills in this category will move safely to Other.',
@@ -41,14 +46,17 @@ export default function CategoriesScreen() {
     });
     if (!ok) return;
     remove.mutate(cat.id, {
-      onSuccess: () => toast.success(`${cat.name} deleted`),
+      onSuccess: () => {
+        toast.success(`${cat.name} deleted`);
+        onDone?.();
+      },
       onError: (err) => toast.error(errorMessage(err)),
     });
   };
 
   return (
     <>
-      <Screen withFab header={<StackHeader title="Categories" />}>
+      <Screen withFab header={<StackHeader title={tr('titleCategories')} />} onRefresh={() => custom.refetch()}>
         <Text variant="body" tone="textSecondary" style={styles.intro}>
           Create your own expense & bill categories alongside the 9 defaults.
         </Text>
@@ -57,7 +65,13 @@ export default function CategoriesScreen() {
           Custom categories · {custom.data?.length ?? 0}
         </Text>
         <Card padded={false}>
-          {!custom.data || custom.data.length === 0 ? (
+          {custom.isPending ? (
+            <View style={styles.emptyCustom}>
+              <SkeletonList count={2} />
+            </View>
+          ) : custom.isError && !custom.data ? (
+            <ErrorState compact message={errorMessage(custom.error)} onRetry={() => void custom.refetch()} />
+          ) : !custom.data || custom.data.length === 0 ? (
             <View style={styles.emptyCustom}>
               <Text variant="callout" tone="textSecondary">
                 No custom categories yet. Tap + to add categories like Pets, Gym, Gifts, or Subscriptions.
@@ -67,13 +81,25 @@ export default function CategoriesScreen() {
             custom.data.map((cat, i) => (
               <View key={cat.id}>
                 {i > 0 ? <Divider inset={62} /> : null}
-                <Pressable style={styles.row} onPress={() => setEditing(cat)} accessibilityRole="button" accessibilityLabel={`Edit ${cat.name}`}>
-                  <IconBadge icon={cat.icon as IconName} color={cat.color} size={38} />
-                  <Text variant="bodyMedium" style={styles.flex}>
-                    {cat.name}
-                  </Text>
-                  <IconButton icon="trash-2" label={`Delete ${cat.name}`} size={36} tone="dangerText" onPress={() => void destroy(cat)} />
-                </Pressable>
+                <View style={styles.rowWrap}>
+                  <Pressable
+                    style={({ pressed }) => [styles.rowPress, pressed && styles.rowPressed]}
+                    onPress={() => setEditing(cat)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${cat.name}`}>
+                    <IconBadge icon={cat.icon as IconName} color={cat.color} size={38} />
+                    <Text variant="bodyMedium" numberOfLines={1} style={styles.flex}>
+                      {cat.name}
+                    </Text>
+                  </Pressable>
+                  <IconButton
+                    icon="trash-2"
+                    label={`Delete ${cat.name}`}
+                    size={38}
+                    tone="dangerText"
+                    onPress={() => void destroy(cat)}
+                  />
+                </View>
               </View>
             ))
           )}
@@ -108,7 +134,9 @@ export default function CategoriesScreen() {
         title={editing === 'new' ? 'New category' : 'Edit category'}>
         {editing !== null ? (
           <CategoryForm
+            key={editing === 'new' ? 'new' : editing.id}
             existing={editing === 'new' ? undefined : editing}
+            onDelete={editing === 'new' ? undefined : () => void destroy(editing, () => setEditing(null))}
             onClose={() => setEditing(null)}
           />
         ) : null}
@@ -117,8 +145,15 @@ export default function CategoriesScreen() {
   );
 }
 
-function CategoryForm({ existing, onClose }: { existing?: CustomCategory; onClose: () => void }) {
-  const t = useTheme();
+function CategoryForm({
+  existing,
+  onDelete,
+  onClose,
+}: {
+  existing?: CustomCategory;
+  onDelete?: () => void;
+  onClose: () => void;
+}) {
   const styles = useStyles();
   const create = useCreateCustomCategory();
   const update = useUpdateCustomCategory();
@@ -162,7 +197,9 @@ function CategoryForm({ existing, onClose }: { existing?: CustomCategory; onClos
     <View style={styles.sheet}>
       <View style={styles.previewRow}>
         <IconBadge icon={icon} color={color} size={48} />
-        <Text variant="headline">{name.trim() || 'Preview'}</Text>
+        <Text variant="headline" numberOfLines={1} style={styles.flex}>
+          {name.trim() || 'Preview'}
+        </Text>
       </View>
 
       <TextField
@@ -178,51 +215,8 @@ function CategoryForm({ existing, onClose }: { existing?: CustomCategory; onClos
         error={error}
       />
 
-      <View style={styles.pickerBlock}>
-        <Text variant="label" tone="textSecondary">
-          Color
-        </Text>
-        <View style={styles.swatchGrid}>
-          {CUSTOM_CATEGORY_COLORS.map((c) => (
-            <Pressable
-              key={c}
-              onPress={() => setColor(c)}
-              accessibilityRole="button"
-              accessibilityLabel={`Color ${c}`}
-              style={[
-                styles.swatch,
-                { backgroundColor: c },
-                color === c && { borderWidth: 3, borderColor: t.colors.text },
-              ]}
-            />
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.pickerBlock}>
-        <Text variant="label" tone="textSecondary">
-          Icon
-        </Text>
-        <View style={styles.iconGrid}>
-          {CUSTOM_CATEGORY_ICONS.map((ic) => {
-            const active = icon === ic;
-            return (
-              <Pressable
-                key={ic}
-                onPress={() => setIcon(ic)}
-                accessibilityRole="button"
-                accessibilityLabel={`Icon ${ic}`}
-                style={[
-                  styles.iconCell,
-                  { backgroundColor: active ? `${color}28` : t.colors.surfaceMuted },
-                  active && { borderWidth: 1.5, borderColor: color },
-                ]}>
-                <Icon name={ic} size={20} color={active ? color : t.colors.textSecondary} />
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      <ColorSwatchPicker colors={CUSTOM_CATEGORY_COLORS} value={color} onChange={setColor} />
+      <IconPicker icons={CUSTOM_CATEGORY_ICONS} value={icon} color={color} onChange={setIcon} />
 
       <Button
         label={existing ? 'Save changes' : 'Add category'}
@@ -231,6 +225,9 @@ function CategoryForm({ existing, onClose }: { existing?: CustomCategory; onClos
         loading={create.isPending || update.isPending}
         onPress={submit}
       />
+      {existing && onDelete ? (
+        <Button label="Delete category" variant="dangerGhost" icon="trash-2" fullWidth onPress={onDelete} />
+      ) : null}
     </View>
   );
 }
@@ -240,12 +237,18 @@ const useStyles = makeStyles((t) => ({
   intro: { marginTop: t.space.xs },
   sectionTitle: { marginTop: t.space.xxl, marginBottom: t.space.sm, marginLeft: t.space.xs },
   emptyCustom: { padding: t.space.lg },
+  rowWrap: { flexDirection: 'row', alignItems: 'center', paddingRight: t.space.sm },
+  rowPress: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: t.space.md,
+    paddingHorizontal: t.space.lg,
+    paddingVertical: t.space.md,
+    minHeight: 58,
+  },
+  rowPressed: { backgroundColor: t.colors.surfaceMuted },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.lg, paddingVertical: t.space.md, minHeight: 58 },
   sheet: { gap: t.space.lg, paddingBottom: t.space.xs },
   previewRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  pickerBlock: { gap: t.space.sm },
-  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.md },
-  swatch: { width: 34, height: 34, borderRadius: 17 },
-  iconGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm },
-  iconCell: { width: 44, height: 44, borderRadius: t.radius.md, alignItems: 'center', justifyContent: 'center' },
 }));

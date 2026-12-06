@@ -62,9 +62,10 @@ interface SectionHeaderProps {
   actionLabel?: string;
   onAction?: () => void;
   meta?: string;
+  right?: ReactNode;
 }
 
-export function SectionHeader({ title, actionLabel, onAction, meta }: SectionHeaderProps) {
+export function SectionHeader({ title, actionLabel, onAction, meta, right }: SectionHeaderProps) {
   const styles = useStyles();
   return (
     <View style={styles.section}>
@@ -72,8 +73,14 @@ export function SectionHeader({ title, actionLabel, onAction, meta }: SectionHea
         {title}
         {meta ? <Text variant="callout" tone="textTertiary">{`  ${meta}`}</Text> : null}
       </Text>
+      {right}
       {actionLabel && onAction ? (
-        <Pressable onPress={onAction} hitSlop={12} accessibilityRole="button" accessibilityLabel={`${actionLabel}: ${title}`}>
+        <Pressable
+          onPress={onAction}
+          hitSlop={12}
+          style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
+          accessibilityRole="button"
+          accessibilityLabel={`${actionLabel}: ${title}`}>
           <Text variant="label" tone="primary">
             {actionLabel}
           </Text>
@@ -99,15 +106,22 @@ const useStyles = makeStyles((t) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: t.space.md,
-    paddingHorizontal: t.gutter - 4,
-    height: 60,
+    paddingHorizontal: t.space.lg,
+    minHeight: 58,
+    paddingVertical: t.space.xs2,
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
   },
   stackTitle: { flex: 1 },
-  stackRight: { flexDirection: 'row', gap: t.space.xs, minWidth: 40, justifyContent: 'flex-end' },
+  stackRight: { flexDirection: 'row', gap: t.space.xs, minWidth: 40, justifyContent: 'flex-end', alignItems: 'center' },
   section: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: t.space.sm,
     marginTop: t.space.xxl,
     marginBottom: t.space.md,
   },
+  action: { paddingVertical: t.space.xs, paddingHorizontal: t.space.xs2, borderRadius: t.radius.xs },
+  actionPressed: { opacity: 0.65 },
 }));

@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useConfirm } from '@/components/feedback/dialog';
 import { SkeletonList } from '@/components/feedback/skeleton';
-import { EmptyState } from '@/components/feedback/states';
+import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { AmountInput } from '@/components/ui/amount-input';
 import { Button } from '@/components/ui/button';
@@ -29,12 +29,19 @@ import { goBack } from '@/utils/navigation';
 /** Edit or delete an existing expense loaded directly from local SQLite. */
 export default function ExpenseEditorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: expense, isPending } = useExpense(id);
+  const { data: expense, isPending, isError, error, refetch } = useExpense(id);
 
   if (isPending) {
     return (
       <EditorScaffold title="Edit expense" footer={null}>
         <SkeletonList count={4} />
+      </EditorScaffold>
+    );
+  }
+  if (isError && !expense) {
+    return (
+      <EditorScaffold title="Expense" footer={null}>
+        <ErrorState message={errorMessage(error)} onRetry={() => void refetch()} />
       </EditorScaffold>
     );
   }
@@ -46,6 +53,7 @@ export default function ExpenseEditorScreen() {
           title="Expense not found"
           message="This expense may have been deleted."
           actionLabel="Go back"
+          actionIcon="arrow-left"
           onAction={() => goBack()}
         />
       </EditorScaffold>
@@ -65,6 +73,7 @@ function ExpenseForm({ expense }: { expense: Expense }) {
   const [category, setCategory] = useState<ExpenseCategory>(expense.category);
   const [walletId, setWalletId] = useState<string>(expense.walletId ?? 'none');
   const [date, setDate] = useState(expense.date);
+  const [showCalendar, setShowCalendar] = useState(false);
   const [note, setNote] = useState(expense.note);
   const [receiptUri, setReceiptUri] = useState<string | null>(expense.receiptUri);
   const [error, setError] = useState<string>();
@@ -123,7 +132,7 @@ function ExpenseForm({ expense }: { expense: Expense }) {
         </Text>
       ) : null}
       <FormSection label="Category" icon="tag">
-        <ChipGroup<ExpenseCategory> options={categoryOptions} value={category} onChange={setCategory} />
+        <ChipGroup<ExpenseCategory> scroll options={categoryOptions} value={category} onChange={setCategory} />
       </FormSection>
       {wallets.data && wallets.data.length > 0 ? (
         <FormSection label="Wallet" icon="credit-card">
@@ -135,8 +144,22 @@ function ExpenseForm({ expense }: { expense: Expense }) {
           />
         </FormSection>
       ) : null}
-      <FormSection label={`Date · ${formatLongDate(date)}`} icon="calendar">
-        <Calendar value={date} onChange={setDate} />
+      <FormSection label="Date" icon="calendar">
+        <Button
+          label={showCalendar ? `Hide calendar · ${formatLongDate(date)}` : formatLongDate(date)}
+          icon="calendar"
+          variant="secondary"
+          onPress={() => setShowCalendar((s) => !s)}
+        />
+        {showCalendar ? (
+          <Calendar
+            value={date}
+            onChange={(d) => {
+              setDate(d);
+              setShowCalendar(false);
+            }}
+          />
+        ) : null}
       </FormSection>
       <FormSection label="Note" icon="edit-3">
         <TextField value={note} onChangeText={setNote} placeholder="What was it for?" maxLength={200} />

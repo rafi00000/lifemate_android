@@ -237,7 +237,9 @@ export default function SettingsScreen() {
           value={formatTime(profile?.defaultReminderTime ?? '09:00')}
           onPress={() => setSheet('reminderTime')}
         />
-        <Divider inset={52} />
+      </Group>
+
+      <Group title={tr('groupTools')}>
         <Row icon="credit-card" label={tr('rowWallets')} onPress={() => router.push('/wallets' as never)} />
         <Divider inset={52} />
         <Row icon="calendar" label={tr('rowCalendar')} onPress={() => router.push('/calendar' as never)} />
@@ -339,7 +341,7 @@ export default function SettingsScreen() {
       <View style={styles.actions}>
         <Button
           label={tr('resetAllData')}
-          variant="ghost"
+          variant="dangerGhost"
           icon="trash-2"
           fullWidth
           onPress={async () => {
@@ -396,7 +398,11 @@ function Row({ icon, label, value, onPress, trailing }: { icon: IconName; label:
     </>
   );
   return onPress ? (
-    <Pressable style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={value ? `${label}, ${value}` : label}>
+    <Pressable
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={value ? `${label}, ${value}` : label}>
       {content}
     </Pressable>
   ) : (
@@ -420,7 +426,17 @@ function NameForm({ onClose, current }: { onClose: () => void; current: string }
   const [error, setError] = useState<string>();
   return (
     <View style={styles.sheet}>
-      <TextField value={name} onChangeText={setName} error={error} autoFocus maxLength={60} accessibilityLabel="Name" />
+      <TextField
+        value={name}
+        onChangeText={(v) => {
+          setName(v);
+          if (error) setError(undefined);
+        }}
+        error={error}
+        autoFocus
+        maxLength={60}
+        accessibilityLabel="Name"
+      />
       <Button
         label="Save"
         size="lg"
@@ -492,6 +508,7 @@ const useStyles = makeStyles((t) => ({
   group: { marginTop: t.space.xxl },
   groupTitle: { marginBottom: t.space.sm, marginLeft: t.space.xs },
   row: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.lg, paddingVertical: t.space.md, minHeight: 56 },
+  rowPressed: { backgroundColor: t.colors.surfaceMuted },
   rowIcon: { width: 28, alignItems: 'center' },
   value: { maxWidth: '48%' },
   padded: { padding: t.space.md },

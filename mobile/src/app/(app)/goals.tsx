@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useConfirm } from '@/components/feedback/dialog';
 import { SkeletonList } from '@/components/feedback/skeleton';
-import { EmptyState } from '@/components/feedback/states';
+import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { StackHeader } from '@/components/layout/headers';
 import { Screen } from '@/components/layout/screen';
@@ -16,6 +16,7 @@ import { Fab } from '@/components/ui/fab';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { IconButton } from '@/components/ui/icon-button';
 import { Divider, IconBadge, Pill } from '@/components/ui/misc';
+import { ColorSwatchPicker, IconPicker } from '@/components/ui/pickers';
 import { ProgressBar, ProgressRing } from '@/components/ui/progress';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Text } from '@/components/ui/text';
@@ -31,6 +32,7 @@ import {
   useUpdateGoal,
 } from '@/features/goals/api';
 import { useToday } from '@/hooks/use-today';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { enterCard, makeStyles, useTheme } from '@/theme';
 import type { SavingsGoal } from '@/types/api';
@@ -69,6 +71,7 @@ export default function GoalsScreen() {
   const t = useTheme();
   const styles = useStyles();
   const today = useToday();
+  const { tr } = useI18n();
   const goals = useGoals();
 
   const [editing, setEditing] = useState<SavingsGoal | 'new' | null>(null);
@@ -84,7 +87,7 @@ export default function GoalsScreen() {
 
   return (
     <>
-      <Screen withFab header={<StackHeader title="Savings Goals" />} onRefresh={() => goals.refetch()}>
+      <Screen withFab header={<StackHeader title={tr('titleGoals')} />} onRefresh={() => goals.refetch()}>
         {list.length > 0 ? (
           <Animated.View entering={enterCard(0)}>
             <Card tone="tinted" style={styles.hero}>
@@ -118,6 +121,8 @@ export default function GoalsScreen() {
             <Card>
               <SkeletonList count={3} />
             </Card>
+          ) : goals.isError && !goals.data ? (
+            <ErrorState message={errorMessage(goals.error)} onRetry={() => void goals.refetch()} />
           ) : list.length === 0 ? (
             <EmptyState
               icon="target"
@@ -205,7 +210,11 @@ export default function GoalsScreen() {
         onClose={() => setEditing(null)}
         title={editing === 'new' ? 'New savings goal' : 'Edit goal'}>
         {editing !== null ? (
-          <GoalForm existing={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />
+          <GoalForm
+            key={editing === 'new' ? 'new' : editing.id}
+            existing={editing === 'new' ? undefined : editing}
+            onClose={() => setEditing(null)}
+          />
         ) : null}
       </BottomSheet>
 
@@ -214,7 +223,12 @@ export default function GoalsScreen() {
         onClose={() => setTxTarget(null)}
         title={txTarget ? `${txTarget.mode === 'deposit' ? 'Add to' : 'Withdraw from'} ${txTarget.goal.name}` : ''}>
         {txTarget ? (
-          <GoalTransactionForm goal={txTarget.goal} initialMode={txTarget.mode} onClose={() => setTxTarget(null)} />
+          <GoalTransactionForm
+            key={`${txTarget.goal.id}-${txTarget.mode}`}
+            goal={txTarget.goal}
+            initialMode={txTarget.mode}
+            onClose={() => setTxTarget(null)}
+          />
         ) : null}
       </BottomSheet>
     </>
@@ -222,7 +236,6 @@ export default function GoalsScreen() {
 }
 
 function GoalForm({ existing, onClose }: { existing?: SavingsGoal; onClose: () => void }) {
-  const t = useTheme();
   const styles = useStyles();
   const create = useCreateGoal();
   const update = useUpdateGoal();
@@ -258,7 +271,12 @@ function GoalForm({ existing, onClose }: { existing?: SavingsGoal; onClose: () =
         },
       );
     } else {
-      const savedAmount = savedText.trim() ? parseMoneyInput(savedText) ?? 0 : 0;
+      let savedAmount = 0;
+      if (savedText.trim()) {
+        const parsedSaved = parseMoneyInput(savedText);
+        if (parsedSaved === null) return setError('Enter a valid starting saved amount');
+        savedAmount = parsedSaved;
+      }
       create.mutate(
         { name: clean, targetAmount, savedAmount, targetDate, notes, icon, color },
         {
@@ -303,7 +321,10 @@ function GoalForm({ existing, onClose }: { existing?: SavingsGoal; onClose: () =
       <TextField
         label="Goal name"
         value={name}
-        onChangeText={setName}
+        onChangeText={(v) => {
+          setName(v);
+          if (error) setError(undefined);
+        }}
         placeholder="e.g. Emergency fund, New laptop, Cox’s Bazar trip"
         maxLength={60}
         autoFocus={!existing}
@@ -335,46 +356,11 @@ function GoalForm({ existing, onClose }: { existing?: SavingsGoal; onClose: () =
 
       <TextField label="Notes (optional)" value={notes} onChangeText={setNotes} placeholder="Why this matters to you" maxLength={200} />
 
-      <View style={styles.pickerBlock}>
-        <Text variant="label" tone="textSecondary">
-          Color
-        </Text>
-        <View style={styles.swatchGrid}>
-          {CUSTOM_CATEGORY_COLORS.map((c) => (
-            <Pressable
-              key={c}
-              onPress={() => setColor(c)}
-              style={[styles.swatch, { backgroundColor: c }, color === c && { borderWidth: 3, borderColor: t.colors.text }]}
-            />
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.pickerBlock}>
-        <Text variant="label" tone="textSecondary">
-          Icon
-        </Text>
-        <View style={styles.iconGrid}>
-          {GOAL_ICONS.map((ic) => {
-            const active = icon === ic;
-            return (
-              <Pressable
-                key={ic}
-                onPress={() => setIcon(ic)}
-                style={[
-                  styles.iconCell,
-                  { backgroundColor: active ? `${color}28` : t.colors.surfaceMuted },
-                  active && { borderWidth: 1.5, borderColor: color },
-                ]}>
-                <Icon name={ic} size={20} color={active ? color : t.colors.textSecondary} />
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      <ColorSwatchPicker colors={CUSTOM_CATEGORY_COLORS} value={color} onChange={setColor} />
+      <IconPicker icons={GOAL_ICONS} value={icon} color={color} onChange={setIcon} />
 
       <Button label={existing ? 'Save changes' : 'Create goal'} size="lg" fullWidth loading={create.isPending || update.isPending} onPress={submit} />
-      {existing ? <Button label="Delete goal" variant="ghost" icon="trash-2" fullWidth onPress={() => void destroy()} /> : null}
+      {existing ? <Button label="Delete goal" variant="dangerGhost" icon="trash-2" fullWidth onPress={() => void destroy()} /> : null}
     </View>
   );
 }

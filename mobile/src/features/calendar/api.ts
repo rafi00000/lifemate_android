@@ -17,6 +17,13 @@ export function useUpcomingCountdowns(today: string) {
   });
 }
 
+export function useImportantDates() {
+  return useQuery({
+    queryKey: [...qk.importantDatesAll, 'all'],
+    queryFn: () => calendarRepo.listImportantDates(),
+  });
+}
+
 const invalidateCalendar = (qc: ReturnType<typeof useQueryClient>) =>
   Promise.all([
     qc.invalidateQueries({ queryKey: qk.calendarAll }),

@@ -16,11 +16,12 @@ interface TimePickerProps {
 
 /**
  * Presets cover most reminders in one tap; the stepper fine-tunes in
- * 1-hour / 5-minute steps with large, easy targets.
+ * 1-hour / 5-minute steps with elevated controls and live-region readout.
  */
 export function TimePicker({ value, onChange }: TimePickerProps) {
   const styles = useStyles();
   const [h, m] = (value ?? '09:00').split(':').map(Number) as [number, number];
+  const isCustom = value !== null && !PRESETS.includes(value);
 
   const set = (hours: number, minutes: number) => {
     haptics.selection();
@@ -32,28 +33,33 @@ export function TimePicker({ value, onChange }: TimePickerProps) {
       <ChipGroup
         scroll
         accessibilityLabel="Time"
-        value={value === null ? 'none' : PRESETS.includes(value) ? value : 'custom'}
+        value={value === null ? 'none' : isCustom ? 'custom' : value}
         onChange={(v) => onChange(v === 'none' ? null : v === 'custom' ? (value ?? '09:00') : v)}
         options={[
           { value: 'none', label: 'Any time', icon: 'clock' },
+          ...(isCustom ? [{ value: 'custom', label: formatTime(value) }] : []),
           ...PRESETS.map((p) => ({ value: p, label: formatTime(p) })),
         ]}
       />
       {value ? (
         <View style={styles.stepper}>
           <View style={styles.unit}>
-            <IconButton icon="minus" label="Earlier by an hour" size={36} onPress={() => set(h - 1, m)} style={styles.stepBtn} />
-            <Text variant="amountL" style={styles.value} accessibilityLabel={`Time ${formatTime(value)}`}>
+            <IconButton icon="minus" label="Earlier by an hour" size={38} onPress={() => set(h - 1, m)} style={styles.stepBtn} />
+            <Text
+              variant="amountL"
+              style={styles.value}
+              accessibilityLiveRegion="polite"
+              accessibilityLabel={`Time ${formatTime(value)}`}>
               {formatTime(value)}
             </Text>
-            <IconButton icon="plus" label="Later by an hour" size={36} onPress={() => set(h + 1, m)} style={styles.stepBtn} />
+            <IconButton icon="plus" label="Later by an hour" size={38} onPress={() => set(h + 1, m)} style={styles.stepBtn} />
           </View>
           <View style={styles.minutes}>
-            <IconButton icon="chevron-left" label="5 minutes earlier" size={32} onPress={() => set(m - 5 < 0 ? h - 1 : h, m - 5)} />
+            <IconButton icon="chevron-left" label="5 minutes earlier" size={34} onPress={() => set(m - 5 < 0 ? h - 1 : h, m - 5)} />
             <Text variant="label" tone="textSecondary">
               5 min
             </Text>
-            <IconButton icon="chevron-right" label="5 minutes later" size={32} onPress={() => set(m + 5 >= 60 ? h + 1 : h, m + 5)} />
+            <IconButton icon="chevron-right" label="5 minutes later" size={34} onPress={() => set(m + 5 >= 60 ? h + 1 : h, m + 5)} />
           </View>
         </View>
       ) : null}
@@ -71,7 +77,10 @@ const useStyles = makeStyles((t) => ({
     gap: t.space.xs,
   },
   unit: { flexDirection: 'row', alignItems: 'center', gap: t.space.lg },
-  stepBtn: { backgroundColor: t.colors.surface },
+  stepBtn: {
+    backgroundColor: t.colors.surfaceRaised,
+    ...(t.scheme === 'dark' ? t.elevation.hairline : {}),
+  },
   value: { minWidth: 120, textAlign: 'center' },
   minutes: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
 }));

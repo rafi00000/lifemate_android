@@ -6,8 +6,9 @@ import { ChipGroup } from '@/components/ui/chip';
 import { IconButton } from '@/components/ui/icon-button';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
+import { FormError } from '@/features/forms/form-error';
 import { useRetained } from '@/hooks/use-retained';
-import { makeStyles, typography } from '@/theme';
+import { makeStyles, MAX_FONT_SCALE, typography } from '@/theme';
 import type { GroceryItem } from '@/types/api';
 import { validateRequired } from '@/utils/validation';
 import { GROCERY_UNITS } from './parse-item';
@@ -61,6 +62,7 @@ function ItemForm({ item, onSave, onDelete }: { item: GroceryItem; onSave: (inpu
 
   return (
     <View style={styles.body}>
+      <FormError message={error} />
       <TextField
         label="Item"
         value={name}
@@ -68,7 +70,6 @@ function ItemForm({ item, onSave, onDelete }: { item: GroceryItem; onSave: (inpu
           setName(v);
           if (error) setError(undefined);
         }}
-        error={error}
         maxLength={100}
       />
       <View style={styles.qtyRow}>
@@ -78,10 +79,14 @@ function ItemForm({ item, onSave, onDelete }: { item: GroceryItem; onSave: (inpu
         <IconButton icon="minus" label="Decrease quantity" variant="soft" onPress={() => adjust(-step)} />
         <TextInput
           value={qtyText}
-          onChangeText={(v) => setQtyText(v.replace(/[^0-9.]/g, ''))}
+          onChangeText={(v) => {
+            setQtyText(v.replace(/[^0-9.,]/g, ''));
+            if (error) setError(undefined);
+          }}
           keyboardType="decimal-pad"
           selectTextOnFocus
           maxLength={7}
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
           style={[typography.amountL, styles.qtyInput]}
           accessibilityLabel="Quantity"
         />
@@ -89,8 +94,8 @@ function ItemForm({ item, onSave, onDelete }: { item: GroceryItem; onSave: (inpu
       </View>
       <ChipGroup scroll value={unit} onChange={setUnit} options={UNITS.map((u) => ({ value: u, label: u || 'No unit' }))} accessibilityLabel="Unit" />
       <View style={styles.actions}>
-        <Button label="Remove" variant="ghost" icon="trash-2" onPress={onDelete} />
-        <Button label="Save" onPress={save} style={styles.flex} />
+        <Button label="Remove" variant="dangerGhost" icon="trash-2" onPress={onDelete} />
+        <Button label="Save" size="lg" onPress={save} style={styles.flex} />
       </View>
     </View>
   );

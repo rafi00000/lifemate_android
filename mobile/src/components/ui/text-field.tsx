@@ -1,5 +1,5 @@
 import { forwardRef, useState, type ReactNode } from 'react';
-import { Platform, TextInput, View, type TextInputProps } from 'react-native';
+import { Platform, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useDerivedValue, withTiming } from 'react-native-reanimated';
 import { duration, makeStyles, MAX_FONT_SCALE, useTheme } from '@/theme';
 import { Icon, type IconName } from './icon';
@@ -13,16 +13,35 @@ export interface TextFieldProps extends Omit<TextInputProps, 'style'> {
   icon?: IconName;
   /** Adds a show/hide toggle and hides the value by default. */
   secureToggle?: boolean;
+  /** Shows a one-tap clear ("x") button whenever `value` is non-empty. */
+  clearable?: boolean;
   trailing?: ReactNode;
   multiline?: boolean;
+  containerStyle?: StyleProp<ViewStyle>;
 }
 
 /**
- * Labelled input. The border eases to sage on focus and to the error tone on
- * a validation problem; the message below is announced to screen readers.
+ * Labelled input with subtle resting hairline, sage focus border, focus-tinted
+ * icon, optional clear button, and live-region error announcement.
  */
 export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
-  { label, error, helper, icon, secureToggle, trailing, multiline, onFocus, onBlur, editable = true, ...rest },
+  {
+    label,
+    error,
+    helper,
+    icon,
+    secureToggle,
+    clearable,
+    trailing,
+    multiline,
+    containerStyle,
+    onFocus,
+    onBlur,
+    editable = true,
+    value,
+    onChangeText,
+    ...rest
+  },
   ref,
 ) {
   const t = useTheme();
@@ -30,15 +49,18 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(true);
 
+  const showClear = Boolean(clearable && editable && value && value.length > 0);
+  const hasRightControl = Boolean(secureToggle || showClear || trailing);
+
   const progress = useDerivedValue(() => withTiming(focused ? 1 : 0, { duration: duration.fast }), [focused]);
   const borderStyle = useAnimatedStyle(() => ({
     borderColor: error
       ? t.colors.danger
-      : interpolateColor(progress.get(), [0, 1], [t.colors.surfaceMuted, t.colors.primary]),
+      : interpolateColor(progress.get(), [0, 1], [t.colors.border, t.colors.primary]),
   }));
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, containerStyle]}>
       {label ? (
         <Text variant="label" tone="textSecondary" style={styles.label}>
           {label}
@@ -47,14 +69,16 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
       <Animated.View
         style={[
           styles.field,
-          !secureToggle && !trailing && styles.fieldPlainRight,
+          !hasRightControl && styles.fieldPlainRight,
           multiline && styles.multiline,
           !editable && styles.disabled,
           borderStyle,
         ]}>
-        {icon ? <Icon name={icon} size={18} tone="textTertiary" /> : null}
+        {icon ? <Icon name={icon} size={18} tone={focused ? 'primary' : 'textTertiary'} /> : null}
         <TextInput
           ref={ref}
+          value={value}
+          onChangeText={onChangeText}
           editable={editable}
           multiline={multiline}
           placeholderTextColor={t.colors.textTertiary}
@@ -75,6 +99,15 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
           style={[styles.input, multiline && styles.inputMultiline]}
           {...rest}
         />
+        {showClear ? (
+          <IconButton
+            icon="x"
+            label="Clear text"
+            size={34}
+            tone="textTertiary"
+            onPress={() => onChangeText?.('')}
+          />
+        ) : null}
         {secureToggle ? (
           <IconButton
             icon={hidden ? 'eye' : 'eye-off'}
@@ -100,7 +133,7 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
 });
 
 const useStyles = makeStyles((t) => ({
-  wrapper: { gap: t.space.xs + 2 },
+  wrapper: { gap: t.space.xs2 },
   label: { marginLeft: t.space.xxs },
   field: {
     flexDirection: 'row',
@@ -121,7 +154,6 @@ const useStyles = makeStyles((t) => ({
     ...t.typography.body,
     color: t.colors.text,
     paddingVertical: t.space.md,
-    // The field's border already shows focus; drop the browser's ring in web previews.
     ...(Platform.OS === 'web' ? { outlineWidth: 0 } : null),
   },
   inputMultiline: { minHeight: 96, textAlignVertical: 'top' },

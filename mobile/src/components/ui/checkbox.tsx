@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Animated, {
   interpolateColor,
   useAnimatedProps,
@@ -14,7 +14,7 @@ import { haptics } from '@/utils/haptics';
 import { PressableScale } from './pressable-scale';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
-const CHECK_LENGTH = 14; // approximate length of the tick path below
+const CHECK_LENGTH = 14;
 
 interface CheckboxProps {
   checked: boolean;
@@ -28,23 +28,26 @@ interface CheckboxProps {
 }
 
 /**
- * Round checkbox. On check: the circle fills, a small pop, and the tick
- * draws itself — a satisfying confirmation that takes about half a second
- * but never blocks the next tap.
+ * Round checkbox. Only animates on actual state transitions (never pops on
+ * initial list mount), uses WCAG-compliant `borderControl` ring, and enforces
+ * a minimum 48dp touch area.
  */
 export function Checkbox({ checked, onToggle, ringColor, size = 26, label, disabled, testID }: CheckboxProps) {
   const t = useTheme();
+  const prevChecked = useRef(checked);
   const progress = useSharedValue(checked ? 1 : 0);
   const scale = useSharedValue(1);
 
   useEffect(() => {
+    if (prevChecked.current === checked) return;
+    prevChecked.current = checked;
     progress.set(withTiming(checked ? 1 : 0, { duration: duration.base, easing: easing.standard }));
     if (checked) {
-      scale.set(withSequence(withTiming(0.86, { duration: 90 }), withSpring(1, spring.pop)));
+      scale.set(withSequence(withTiming(0.86, { duration: duration.press }), withSpring(1, spring.pop)));
     }
   }, [checked, progress, scale]);
 
-  const ring = ringColor ?? t.colors.borderStrong;
+  const ring = ringColor ?? t.colors.borderControl;
   const circleStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.get() }],
     borderColor: interpolateColor(progress.get(), [0, 1], [ring, t.colors.success]),
@@ -64,7 +67,8 @@ export function Checkbox({ checked, onToggle, ringColor, size = 26, label, disab
       }}
       disabled={disabled}
       pressedScale={0.88}
-      hitSlop={(48 - size) / 2}
+      hitSlop={Math.max(0, (48 - size) / 2)}
+      style={disabled ? { opacity: 0.45 } : undefined}
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityState={{ checked, disabled: !!disabled }}>

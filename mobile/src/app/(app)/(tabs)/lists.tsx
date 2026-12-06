@@ -42,8 +42,8 @@ export default function ListsScreen() {
           onChange={setTab}
           accessibilityLabel="Lists section"
           options={[
-            { value: 'groceries', label: 'Groceries', count: lists.data?.reduce((n, l) => n + l.pendingItems, 0) },
-            { value: 'notes', label: 'Notes', count: notes.data?.length },
+            { value: 'groceries', label: tr('segGroceries'), count: lists.data?.reduce((n, l) => n + l.pendingItems, 0) },
+            { value: 'notes', label: tr('segNotes'), count: notes.data?.length },
           ]}
         />
         {tab === 'notes' ? (
@@ -51,8 +51,9 @@ export default function ListsScreen() {
             <TextField
               value={noteQuery}
               onChangeText={setNoteQuery}
-              placeholder="Search notes & checklists…"
+              placeholder={tr('searchNotesPlaceholder')}
               icon="search"
+              clearable
               returnKeyType="search"
               accessibilityLabel="Search notes"
             />
@@ -67,6 +68,7 @@ export default function ListsScreen() {
         </View>
       </Screen>
       <Fab
+        aboveTabBar
         label={tab === 'groceries' ? 'New list' : 'New note'}
         onPress={() => (tab === 'groceries' ? setCreating(true) : router.push('/note-editor'))}
         testID="lists-fab"
@@ -169,7 +171,9 @@ function Notes({ query, searching }: { query: ReturnType<typeof useNotes>; searc
 function NoteCard({ note }: { note: Note }) {
   const styles = useStyles();
   const done = note.checklist.filter((c) => c.done).length;
-  const title = note.title || note.body.split('\n')[0] || 'Checklist';
+  const lines = note.body.split('\n');
+  const title = note.title || lines[0] || 'Checklist';
+  const bodyPreview = note.title ? note.body : lines.slice(1).join('\n').trim();
   return (
     <Card onPress={() => router.push({ pathname: '/note-editor', params: { id: note.id } })} accessibilityLabel={`Note: ${title}`}>
       <View style={styles.noteTop}>
@@ -178,9 +182,9 @@ function NoteCard({ note }: { note: Note }) {
         </Text>
         {note.pinned ? <Icon name="bookmark" size={16} tone="accentText" /> : null}
       </View>
-      {note.body && note.title ? (
+      {bodyPreview ? (
         <Text variant="callout" tone="textSecondary" numberOfLines={2} style={styles.noteBody}>
-          {note.body}
+          {bodyPreview}
         </Text>
       ) : null}
       {note.checklist.length > 0 ? (

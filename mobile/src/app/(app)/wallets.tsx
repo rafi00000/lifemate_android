@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useConfirm } from '@/components/feedback/dialog';
 import { SkeletonList } from '@/components/feedback/skeleton';
-import { EmptyState } from '@/components/feedback/states';
+import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { StackHeader } from '@/components/layout/headers';
 import { Screen } from '@/components/layout/screen';
@@ -16,6 +16,8 @@ import { Fab } from '@/components/ui/fab';
 import { type IconName } from '@/components/ui/icon';
 import { IconButton } from '@/components/ui/icon-button';
 import { Divider, IconBadge, Pill } from '@/components/ui/misc';
+import { ColorSwatchPicker } from '@/components/ui/pickers';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { CUSTOM_CATEGORY_COLORS } from '@/constants/categories';
@@ -34,6 +36,7 @@ import {
   useWalletTransactions,
 } from '@/features/wallets/api';
 import { useToday } from '@/hooks/use-today';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { enterCard, makeStyles, useTheme } from '@/theme';
 import type { Wallet, WalletType } from '@/types/api';
@@ -42,7 +45,7 @@ import { haptics } from '@/utils/haptics';
 import { formatMoney, parseMoneyInput, toMoneyInput } from '@/utils/money';
 
 const WALLET_TYPE_OPTIONS: { value: WalletType; label: string; icon: IconName; defaultColor: string }[] = [
-  { value: 'cash', label: 'Cash', icon: 'dollar-sign', defaultColor: '#4F7A6F' },
+  { value: 'cash', label: 'Cash', icon: 'dollar-sign', defaultColor: '#3F6B60' },
   { value: 'bkash', label: 'bKash', icon: 'smartphone', defaultColor: '#D12053' },
   { value: 'nagad', label: 'Nagad', icon: 'zap', defaultColor: '#E07A2F' },
   { value: 'bank', label: 'Bank', icon: 'briefcase', defaultColor: '#5D80B6' },
@@ -50,10 +53,13 @@ const WALLET_TYPE_OPTIONS: { value: WalletType; label: string; icon: IconName; d
   { value: 'other', label: 'Other', icon: 'layers', defaultColor: '#7A837E' },
 ];
 
+const WALLET_COLORS = ['#3F6B60', '#D12053', '#E07A2F', '#5D80B6', '#7C6BB0', ...CUSTOM_CATEGORY_COLORS];
+
 export default function WalletsScreen() {
   const t = useTheme();
   const styles = useStyles();
   const today = useToday();
+  const { tr } = useI18n();
   const month = monthKey(today);
   const toast = useToast();
   const confirm = useConfirm();
@@ -94,8 +100,8 @@ export default function WalletsScreen() {
     <>
       <Screen
         withFab
-        header={<StackHeader title="Wallets & Income" />}
-        onRefresh={() => Promise.all([wallets.refetch(), txs.refetch(), income.refetch()])}>
+        header={<StackHeader title={tr('titleWallets')} />}
+        onRefresh={() => Promise.all([wallets.refetch(), txs.refetch(), income.refetch(), summary.refetch()])}>
         {list.length > 0 ? (
           <Animated.View entering={enterCard(0)}>
             <Card tone="tinted" style={styles.hero}>
@@ -157,22 +163,25 @@ export default function WalletsScreen() {
             <Card>
               <SkeletonList count={3} />
             </Card>
+          ) : wallets.isError && !wallets.data ? (
+            <ErrorState message={errorMessage(wallets.error)} onRetry={() => void wallets.refetch()} />
           ) : list.length === 0 ? (
             <>
               <EmptyState
                 icon="credit-card"
                 title="Track Cash, bKash, Nagad & Bank"
                 message="See your live offline balances across every wallet. Expenses, income, and transfers update balances automatically."
-                actionLabel="Set up Cash, bKash, Nagad & Bank"
-                onAction={() =>
+                actionLabel={seed.isPending ? 'Setting up…' : 'Set up Cash, bKash, Nagad & Bank'}
+                onAction={() => {
+                  if (seed.isPending) return;
                   seed.mutate(undefined, {
                     onSuccess: () => {
                       haptics.success();
                       toast.success('Added Cash, bKash, Nagad & Bank wallets');
                     },
                     onError: (err) => toast.error(errorMessage(err)),
-                  })
-                }
+                  });
+                }}
               />
               <View style={styles.customBtnWrap}>
                 <Button label="Create a custom wallet" variant="secondary" fullWidth onPress={() => setEditingWallet('new')} />
@@ -182,7 +191,7 @@ export default function WalletsScreen() {
             <>
               <View style={styles.walletGrid}>
                 {list.map((w, i) => (
-                  <Animated.View key={w.id} entering={enterCard(i + 1)} style={styles.walletItem}>
+                  <Animated.View key={w.id} entering={enterCard(i + 1)}>
                     <Card>
                       <View style={styles.walletTop}>
                         <IconBadge icon={(w.icon as IconName) || 'credit-card'} color={w.color} size={40} />
@@ -194,13 +203,10 @@ export default function WalletsScreen() {
                             {WALLET_TYPE_OPTIONS.find((o) => o.value === w.type)?.label ?? 'Wallet'}
                           </Text>
                         </View>
+                        <Text variant="amountL" tone={w.balance < 0 ? 'dangerText' : 'text'}>
+                          {w.balance < 0 ? `−${formatMoney(-w.balance)}` : formatMoney(w.balance)}
+                        </Text>
                         <IconButton icon="edit-2" label={`Edit ${w.name}`} size={36} onPress={() => setEditingWallet(w)} />
-                      </View>
-                      <Text variant="amountL" tone={w.balance < 0 ? 'dangerText' : 'text'} style={styles.walletBalance}>
-                        {w.balance < 0 ? `−${formatMoney(-w.balance)}` : formatMoney(w.balance)}
-                      </Text>
-                      <View style={styles.walletActions}>
-                        <Button label="+ Income" variant="secondary" onPress={() => setIncomeWallet(w)} style={styles.flex} />
                       </View>
                     </Card>
                   </Animated.View>
@@ -222,11 +228,7 @@ export default function WalletsScreen() {
                         return (
                           <View key={tx.id}>
                             {i > 0 ? <Divider inset={52} /> : null}
-                            <Pressable
-                              style={styles.txRow}
-                              onLongPress={() => void removeTx(tx.id, title)}
-                              accessibilityRole="button"
-                              accessibilityLabel={`${title}, ${formatMoney(tx.amount)}. Long press to delete.`}>
+                            <View style={styles.txRow}>
                               <IconBadge
                                 icon={isTransfer ? 'repeat' : 'arrow-down-left'}
                                 color={isTransfer ? t.colors.accent : t.colors.success}
@@ -250,11 +252,11 @@ export default function WalletsScreen() {
                               <IconButton
                                 icon="trash-2"
                                 label={`Delete ${title}`}
-                                size={34}
+                                size={36}
                                 tone="textTertiary"
                                 onPress={() => void removeTx(tx.id, title)}
                               />
-                            </Pressable>
+                            </View>
                           </View>
                         );
                       })}
@@ -274,12 +276,18 @@ export default function WalletsScreen() {
         onClose={() => setEditingWallet(null)}
         title={editingWallet === 'new' ? 'New wallet' : 'Edit wallet'}>
         {editingWallet !== null ? (
-          <WalletForm existing={editingWallet === 'new' ? undefined : editingWallet} onClose={() => setEditingWallet(null)} />
+          <WalletForm
+            key={editingWallet === 'new' ? 'new' : editingWallet.id}
+            existing={editingWallet === 'new' ? undefined : editingWallet}
+            onClose={() => setEditingWallet(null)}
+          />
         ) : null}
       </BottomSheet>
 
       <BottomSheet visible={incomeWallet !== null} onClose={() => setIncomeWallet(null)} title="Log income">
-        {incomeWallet ? <IncomeForm wallets={list} initialWalletId={incomeWallet.id} onClose={() => setIncomeWallet(null)} /> : null}
+        {incomeWallet ? (
+          <IncomeForm key={incomeWallet.id} wallets={list} initialWalletId={incomeWallet.id} onClose={() => setIncomeWallet(null)} />
+        ) : null}
       </BottomSheet>
 
       <BottomSheet visible={transferOpen} onClose={() => setTransferOpen(false)} title="Transfer between wallets">
@@ -290,7 +298,6 @@ export default function WalletsScreen() {
 }
 
 function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => void }) {
-  const t = useTheme();
   const styles = useStyles();
   const create = useCreateWallet();
   const update = useUpdateWallet();
@@ -300,8 +307,9 @@ function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => v
 
   const [type, setType] = useState<WalletType>(existing?.type ?? 'cash');
   const [name, setName] = useState(existing?.name ?? '');
+  const [sign, setSign] = useState<'positive' | 'negative'>(existing && existing.balance < 0 ? 'negative' : 'positive');
   const [balanceText, setBalanceText] = useState(existing ? toMoneyInput(Math.abs(existing.balance)) : '');
-  const [color, setColor] = useState(existing?.color ?? '#4F7A6F');
+  const [color, setColor] = useState(existing?.color ?? '#3F6B60');
   const [error, setError] = useState<string>();
 
   const icon = WALLET_TYPE_OPTIONS.find((o) => o.value === type)?.icon ?? 'credit-card';
@@ -309,13 +317,14 @@ function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => v
   const submit = () => {
     const clean = name.trim();
     if (!clean) return setError('Enter a wallet name');
-    const parsed = balanceText.trim() ? parseMoneyInput(balanceText) : 0;
-    if (parsed === null) return setError('Enter a valid starting balance');
+    const parsedMag = balanceText.trim() ? parseMoneyInput(balanceText) : 0;
+    if (parsedMag === null) return setError('Enter a valid balance');
+    const balance = sign === 'negative' ? -parsedMag : parsedMag;
     setError(undefined);
 
     if (existing) {
       update.mutate(
-        { id: existing.id, patch: { name: clean, type, icon, color, balance: parsed } },
+        { id: existing.id, patch: { name: clean, type, icon, color, balance } },
         {
           onSuccess: () => {
             toast.success('Wallet updated');
@@ -326,7 +335,7 @@ function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => v
       );
     } else {
       create.mutate(
-        { name: clean, type, icon, color, balance: parsed },
+        { name: clean, type, icon, color, balance },
         {
           onSuccess: () => {
             haptics.success();
@@ -362,6 +371,7 @@ function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => v
       <FormError message={error} />
       <ChipGroup<WalletType>
         scroll
+        accessibilityLabel="Wallet type"
         value={type}
         onChange={(next) => {
           setType(next);
@@ -373,29 +383,35 @@ function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => v
         }}
         options={WALLET_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label, icon: o.icon }))}
       />
-      <TextField label="Wallet name" value={name} onChangeText={setName} placeholder="e.g. Cash, bKash, City Bank" maxLength={40} autoFocus={!existing} />
+      <TextField
+        label="Wallet name"
+        value={name}
+        onChangeText={(v) => {
+          setName(v);
+          if (error) setError(undefined);
+        }}
+        placeholder="e.g. Cash, bKash, City Bank"
+        maxLength={40}
+        autoFocus={!existing}
+      />
       <View style={styles.pickerBlock}>
         <Text variant="label" tone="textSecondary">
           {existing ? 'Current balance' : 'Starting balance'}
         </Text>
+        <SegmentedControl<'positive' | 'negative'>
+          value={sign}
+          onChange={setSign}
+          accessibilityLabel="Balance sign"
+          options={[
+            { value: 'positive', label: 'Positive (+)' },
+            { value: 'negative', label: 'Overdrawn (−)' },
+          ]}
+        />
         <AmountInput value={balanceText} onChangeText={setBalanceText} label="Balance" />
       </View>
-      <View style={styles.pickerBlock}>
-        <Text variant="label" tone="textSecondary">
-          Color
-        </Text>
-        <View style={styles.swatchGrid}>
-          {['#4F7A6F', '#D12053', '#E07A2F', '#5D80B6', ...CUSTOM_CATEGORY_COLORS.slice(0, 6)].map((c) => (
-            <Pressable
-              key={c}
-              onPress={() => setColor(c)}
-              style={[styles.swatch, { backgroundColor: c }, color === c && { borderWidth: 3, borderColor: t.colors.text }]}
-            />
-          ))}
-        </View>
-      </View>
+      <ColorSwatchPicker colors={WALLET_COLORS} value={color} onChange={setColor} />
       <Button label={existing ? 'Save changes' : 'Create wallet'} size="lg" fullWidth loading={create.isPending || update.isPending} onPress={submit} />
-      {existing ? <Button label="Delete wallet" variant="ghost" icon="trash-2" fullWidth onPress={() => void destroy()} /> : null}
+      {existing ? <Button label="Delete wallet" variant="dangerGhost" icon="trash-2" fullWidth onPress={() => void destroy()} /> : null}
     </View>
   );
 }
@@ -439,6 +455,7 @@ function IncomeForm({ wallets, initialWalletId, onClose }: { wallets: Wallet[]; 
         </Text>
         <ChipGroup
           scroll
+          accessibilityLabel="Deposit into wallet"
           value={walletId}
           onChange={setWalletId}
           options={wallets.map((w) => ({ value: w.id, label: w.name, icon: (w.icon as IconName) || 'credit-card' }))}
@@ -446,6 +463,7 @@ function IncomeForm({ wallets, initialWalletId, onClose }: { wallets: Wallet[]; 
       </View>
       <ChipGroup
         scroll
+        accessibilityLabel="Income source presets"
         value={source}
         onChange={setSource}
         options={[
@@ -501,13 +519,25 @@ function TransferForm({ wallets, onClose }: { wallets: Wallet[]; onClose: () => 
         <Text variant="label" tone="textSecondary">
           From wallet
         </Text>
-        <ChipGroup scroll value={fromId} onChange={setFromId} options={wallets.map((w) => ({ value: w.id, label: w.name }))} />
+        <ChipGroup
+          scroll
+          accessibilityLabel="From wallet"
+          value={fromId}
+          onChange={setFromId}
+          options={wallets.map((w) => ({ value: w.id, label: w.name }))}
+        />
       </View>
       <View style={styles.pickerBlock}>
         <Text variant="label" tone="textSecondary">
           To wallet
         </Text>
-        <ChipGroup scroll value={toId} onChange={setToId} options={wallets.map((w) => ({ value: w.id, label: w.name }))} />
+        <ChipGroup
+          scroll
+          accessibilityLabel="To wallet"
+          value={toId}
+          onChange={setToId}
+          options={wallets.map((w) => ({ value: w.id, label: w.name }))}
+        />
       </View>
       <TextField label="Note (optional)" value={note} onChangeText={setNote} placeholder="e.g. Cash out from bKash" maxLength={200} />
       <Button label="Complete transfer" size="lg" fullWidth loading={transfer.isPending} onPress={submit} />
@@ -519,22 +549,17 @@ const useStyles = makeStyles((t) => ({
   flex: { flex: 1 },
   hero: { gap: t.space.md, padding: t.space.lg, marginTop: t.space.xs },
   flowRow: { flexDirection: 'row', gap: t.space.md, paddingTop: t.space.xs },
-  flowItem: { flex: 1, gap: 2 },
+  flowItem: { flex: 1, gap: t.space.xxs },
   heroActions: { flexDirection: 'row', gap: t.space.sm, marginTop: t.space.xs },
   content: { marginTop: t.space.xl },
   customBtnWrap: { marginTop: t.space.md },
-  walletGrid: { gap: t.space.md },
-  walletItem: {},
+  walletGrid: { gap: t.space.sm },
   walletTop: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  walletBalance: { marginTop: t.space.md },
-  walletActions: { flexDirection: 'row', gap: t.space.sm, marginTop: t.space.md },
   txSection: { marginTop: t.space.xxl, gap: t.space.sm },
   sectionLabel: { marginLeft: t.space.xs },
   cardInner: { paddingHorizontal: t.space.lg },
   txRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.md },
-  txRight: { alignItems: 'flex-end', gap: 4 },
+  txRight: { alignItems: 'flex-end', gap: t.space.xs },
   sheet: { gap: t.space.lg, paddingBottom: t.space.xs },
   pickerBlock: { gap: t.space.sm },
-  swatchGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: t.space.md },
-  swatch: { width: 32, height: 32, borderRadius: 16 },
 }));

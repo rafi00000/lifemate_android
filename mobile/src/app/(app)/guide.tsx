@@ -6,24 +6,36 @@ import { Screen } from '@/components/layout/screen';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Icon, type IconName } from '@/components/ui/icon';
+import { ListRow } from '@/components/ui/list-row';
 import { Divider } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
 import { CORE_FEATURES, type CoreFeature } from '@/features/onboarding/content';
 import { useSpotlight } from '@/features/onboarding/spotlight-store';
+import { useI18n } from '@/i18n';
 import { enterCard, makeStyles } from '@/theme';
 
-const GOOD_TO_KNOW: { icon: IconName; title: string; body: string }[] = [
-  { icon: 'cloud', title: 'Synced to the cloud', body: 'Sign in on another phone and everything is there. Pull down on any screen to refresh.' },
-  { icon: 'rotate-ccw', title: 'Undo is always close', body: 'Completed a task or paid a bill by mistake? Tap Undo on the message at the bottom.' },
-  { icon: 'bell', title: 'Reminders', body: 'Allow notifications when asked. If they arrive late, set LifeMate’s battery usage to “Unrestricted”.' },
-  { icon: 'target', title: 'Budgets carry forward', body: 'Set a budget once and it applies to later months until you change it.' },
-  { icon: 'users', title: 'Shared lists', body: 'Everyone on a shared grocery list can add and tick items. Only the owner can delete it.' },
-  { icon: 'user', title: 'Profile & settings', body: 'Tap your initials on the Today screen for your account, theme and this guide.' },
+const EXTRA_TOOLS: { icon: IconName; title: string; subtitle: string; href: string }[] = [
+  { icon: 'credit-card', title: 'Wallets & Income', subtitle: 'Track Cash, bKash, Nagad & Bank balances offline', href: '/wallets' },
+  { icon: 'activity', title: 'Habits & Streaks', subtitle: 'Daily check-ins, streaks, and 28-day consistency map', href: '/habits' },
+  { icon: 'target', title: 'Savings Goals', subtitle: 'Goal buckets with deposits, withdrawals, and pace hints', href: '/goals' },
+  { icon: 'users', title: 'Lend & Borrow (IOUs)', subtitle: 'Track who owes whom, partial repayments, and settle', href: '/ious' },
+  { icon: 'calendar', title: 'Calendar & Countdowns', subtitle: 'Tasks, bills, birthdays, exams & renewals in one view', href: '/calendar' },
+  { icon: 'search', title: 'Global Search', subtitle: 'Search instantly across every module in LifeMate', href: '/search' },
 ];
 
-/** Help centre: what LifeMate can do, where each feature lives, and how to use it. */
+const GOOD_TO_KNOW: { icon: IconName; title: string; body: string }[] = [
+  { icon: 'hard-drive', title: '100% offline & private', body: 'All your data lives in a local SQLite database on this phone—no cloud account or internet needed.' },
+  { icon: 'shield', title: 'Safe local backups', body: 'Export a verified JSON backup, CSV expenses, or raw .db snapshot anytime from Settings → Data & Backup.' },
+  { icon: 'rotate-ccw', title: 'Undo is always close', body: 'Completed a task or paid a bill by mistake? Tap Undo on the toast at the top.' },
+  { icon: 'bell', title: 'Reliable local reminders', body: 'Allow notifications when asked. On Android 14+, allow “Alarms & reminders” and set battery usage to Unrestricted.' },
+  { icon: 'target', title: 'Budgets carry forward', body: 'Set a monthly budget once and it automatically applies to future months until you update it.' },
+  { icon: 'share-2', title: 'Share grocery checklists', body: 'Send any grocery list via WhatsApp or SMS as clean plain text, or paste a list from a message to import items.' },
+];
+
+/** Help centre: what LifeMate can do, where every feature lives, and offline tips. */
 export default function GuideScreen() {
   const styles = useStyles();
+  const { tr } = useI18n();
   const startSpotlight = useSpotlight((s) => s.start);
 
   const showMeAround = () => {
@@ -32,7 +44,7 @@ export default function GuideScreen() {
   };
 
   return (
-    <Screen header={<StackHeader title="Help & guide" />}>
+    <Screen header={<StackHeader title={tr('titleGuide')} />}>
       <Animated.View entering={enterCard(0)}>
         <Card tone="tinted" style={styles.hero}>
           <View style={styles.heroIcon}>
@@ -52,7 +64,7 @@ export default function GuideScreen() {
       </Animated.View>
 
       <Text variant="overline" tone="textSecondary" style={styles.sectionTitle}>
-        Core features
+        Core tabs
       </Text>
       <View style={styles.stack}>
         {CORE_FEATURES.map((feature, i) => (
@@ -61,6 +73,23 @@ export default function GuideScreen() {
           </Animated.View>
         ))}
       </View>
+
+      <Text variant="overline" tone="textSecondary" style={styles.sectionTitle}>
+        More offline tools
+      </Text>
+      <Card padded={false}>
+        {EXTRA_TOOLS.map((tool, i) => (
+          <View key={tool.href}>
+            {i > 0 ? <Divider inset={68} /> : null}
+            <ListRow
+              icon={tool.icon}
+              title={tool.title}
+              subtitle={tool.subtitle}
+              onPress={() => router.push(tool.href as never)}
+            />
+          </View>
+        ))}
+      </Card>
 
       <Text variant="overline" tone="textSecondary" style={styles.sectionTitle}>
         Good to know
@@ -104,7 +133,7 @@ function FeatureCard({ feature }: { feature: CoreFeature }) {
         <Pressable
           onPress={() => router.navigate(feature.href)}
           hitSlop={12}
-          style={styles.open}
+          style={({ pressed }) => [styles.open, pressed && { opacity: 0.65 }]}
           accessibilityRole="button"
           accessibilityLabel={`Open ${feature.tab}`}>
           <Text variant="label" tone="primary">
@@ -133,18 +162,32 @@ function FeatureCard({ feature }: { feature: CoreFeature }) {
 const useStyles = makeStyles((t) => ({
   flex: { flex: 1 },
   hero: { gap: t.space.sm, marginTop: t.space.sm },
-  heroIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: t.colors.surface, alignItems: 'center', justifyContent: 'center', marginBottom: t.space.xs },
+  heroIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: t.radius.md,
+    backgroundColor: t.colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: t.space.xs,
+  },
   heroActions: { flexDirection: 'row', gap: t.space.sm, marginTop: t.space.md },
-  // The tinted hero shares the secondary button's colour; lift it onto the surface.
   onTint: { backgroundColor: t.colors.surface },
   sectionTitle: { marginTop: t.space.xxl, marginBottom: t.space.sm, marginLeft: t.space.xs },
   stack: { gap: t.space.md },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  featureIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: t.colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  open: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: t.space.xs },
+  featureIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: t.radius.sm,
+    backgroundColor: t.colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  open: { flexDirection: 'row', alignItems: 'center', gap: t.space.xxs, paddingVertical: t.space.xs },
   tagline: { marginTop: t.space.md },
   tips: { gap: t.space.sm, marginTop: t.space.md },
   tip: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.sm },
   knowRow: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md, padding: t.space.lg },
-  knowIcon: { width: 28, alignItems: 'center', paddingTop: 2 },
+  knowIcon: { width: 28, alignItems: 'center', paddingTop: t.space.xxs },
 }));

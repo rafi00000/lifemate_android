@@ -18,8 +18,8 @@ interface ScreenProps {
 }
 
 /**
- * Standard page: safe-area aware, page background, consistent gutters,
- * optional pull-to-refresh (manual sync with the cloud).
+ * Standard page: safe-area aware, calm canvas, centered responsive max-width,
+ * drag-to-dismiss keyboard, and optional pull-to-refresh.
  */
 export function Screen({ children, onRefresh, withTabBar, withFab, scroll = true, contentStyle, header, testID }: ScreenProps) {
   const t = useTheme();
@@ -56,6 +56,7 @@ export function Screen({ children, onRefresh, withTabBar, withFab, scroll = true
         style={styles.fill}
         contentContainerStyle={[styles.content, { paddingBottom: bottom }, contentStyle]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
         refreshControl={
           refresh ? (
@@ -64,7 +65,7 @@ export function Screen({ children, onRefresh, withTabBar, withFab, scroll = true
               onRefresh={refresh}
               tintColor={t.colors.primary}
               colors={[t.colors.primary]}
-              progressBackgroundColor={t.colors.surface}
+              progressBackgroundColor={t.colors.surfaceRaised}
             />
           ) : undefined
         }>
@@ -77,5 +78,11 @@ export function Screen({ children, onRefresh, withTabBar, withFab, scroll = true
 const useStyles = makeStyles((t) => ({
   root: { flex: 1, backgroundColor: t.colors.background },
   fill: { flex: 1 },
-  content: { paddingHorizontal: t.gutter, paddingTop: t.space.sm },
+  content: {
+    paddingHorizontal: t.gutter,
+    paddingTop: t.space.sm,
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
+  },
 }));

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { useConfirm } from '@/components/feedback/dialog';
 import { SkeletonList } from '@/components/feedback/skeleton';
-import { ErrorState } from '@/components/feedback/states';
+import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { AmountInput } from '@/components/ui/amount-input';
 import { Button } from '@/components/ui/button';
@@ -45,7 +45,20 @@ export default function BillEditorScreen() {
   if (id && !existing.data) {
     return (
       <EditorScaffold title="Bill" footer={null}>
-        {existing.isError ? <ErrorState message={errorMessage(existing.error)} onRetry={() => void existing.refetch()} /> : <SkeletonList count={4} />}
+        {existing.isPending ? (
+          <SkeletonList count={4} />
+        ) : existing.isError ? (
+          <ErrorState message={errorMessage(existing.error)} onRetry={() => void existing.refetch()} />
+        ) : (
+          <EmptyState
+            icon="calendar"
+            title="Bill not found"
+            message="This bill may have been deleted."
+            actionLabel="Go back"
+            actionIcon="arrow-left"
+            onAction={() => goBack()}
+          />
+        )}
       </EditorScaffold>
     );
   }

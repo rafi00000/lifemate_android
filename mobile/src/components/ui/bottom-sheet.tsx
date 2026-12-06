@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -13,35 +13,38 @@ interface BottomSheetProps {
   onClose: () => void;
   title?: string;
   /**
-   * Content is mounted only while the sheet is open, so form state inside it
-   * starts fresh every time the sheet opens. Put form state in a child
-   * component rather than in the component that renders the sheet.
+   * Content mounts while the sheet is open and stays retained smoothly during
+   * the exit slide animation even if the parent clears its selected item state.
    */
   children: ReactNode;
   testID?: string;
 }
 
-const OFFSCREEN = 800;
-
 /**
  * Modal bottom sheet for quick, focused input (add a task, log an expense).
  * - Slides up on a damped spring, backdrop fades in.
- * - Drag the handle/header down, tap the backdrop, or press Android Back to
- *   dismiss.
- * - Lifts above the keyboard.
- * Longer forms use full screens instead; sheets stay short.
+ * - Retains last rendered children & title during close so exit never flickers blank.
+ * - Drag the handle/header down, tap the backdrop, or press Android Back to dismiss.
  */
 export function BottomSheet({ visible, onClose, title, children, testID }: BottomSheetProps) {
   const t = useTheme();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const offscreen = Math.max(windowHeight, 720);
+
   const [mounted, setMounted] = useState(visible);
-  const translateY = useSharedValue(OFFSCREEN);
+  const [retained, setRetained] = useState<{ title?: string; children: ReactNode }>({ title, children });
+  const translateY = useSharedValue(offscreen);
   const backdrop = useSharedValue(0);
 
-  // Mount immediately when asked to open (adjusting state during render,
-  // as React recommends, avoids an extra effect-driven render).
-  if (visible && !mounted) setMounted(true);
+  // Sync mount & retain non-null content during render so closing sheets never collapse blank.
+  if (visible && !mounted) {
+    setMounted(true);
+  }
+  if (visible && (children !== retained.children || title !== retained.title)) {
+    setRetained({ title, children });
+  }
 
   useEffect(() => {
     if (!mounted) return;
@@ -51,12 +54,12 @@ export function BottomSheet({ visible, onClose, title, children, testID }: Botto
     } else {
       backdrop.set(withTiming(0, { duration: duration.fast }));
       translateY.set(
-        withTiming(OFFSCREEN, { duration: duration.base, easing: Easing.in(Easing.quad) }, (done) => {
+        withTiming(offscreen, { duration: duration.base, easing: Easing.in(Easing.quad) }, (done) => {
           if (done) scheduleOnRN(setMounted, false);
         }),
       );
     }
-  }, [visible, mounted, translateY, backdrop]);
+  }, [visible, mounted, offscreen, translateY, backdrop]);
 
   const pan = Gesture.Pan()
     .onUpdate((e) => {
@@ -75,6 +78,9 @@ export function BottomSheet({ visible, onClose, title, children, testID }: Botto
 
   if (!mounted) return null;
 
+  const displayTitle = visible ? title : retained.title;
+  const displayChildren = visible ? children : retained.children;
+
   return (
     <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType="none" onRequestClose={onClose}>
       <GestureHandlerRootView style={styles.root}>
@@ -88,11 +94,13 @@ export function BottomSheet({ visible, onClose, title, children, testID }: Botto
             accessibilityViewIsModal>
             <GestureDetector gesture={pan}>
               <View style={styles.header}>
-                <View style={styles.handle} />
-                {title ? (
+                <View style={styles.handleHit}>
+                  <View style={styles.handle} />
+                </View>
+                {displayTitle ? (
                   <View style={styles.titleRow}>
-                    <Text variant="headline" accessibilityRole="header" style={styles.title}>
-                      {title}
+                    <Text variant="headline" accessibilityRole="header" numberOfLines={1} style={styles.title}>
+                      {displayTitle}
                     </Text>
                     <IconButton icon="x" label="Close" variant="soft" size={34} onPress={onClose} />
                   </View>
@@ -102,9 +110,10 @@ export function BottomSheet({ visible, onClose, title, children, testID }: Botto
             <ScrollView
               bounces={false}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.body}>
-              {children}
+              {displayChildren}
             </ScrollView>
           </Animated.View>
         </KeyboardAvoidingView>
@@ -117,25 +126,25 @@ const useStyles = makeStyles((t) => ({
   root: { flex: 1 },
   avoider: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
-    backgroundColor: t.colors.surface,
-    borderTopLeftRadius: t.radius.xl,
-    borderTopRightRadius: t.radius.xl,
+    backgroundColor: t.colors.surfaceRaised,
+    borderTopLeftRadius: t.radius.xxl,
+    borderTopRightRadius: t.radius.xxl,
     maxHeight: '92%',
     width: '100%',
     maxWidth: 640,
     alignSelf: 'center',
     ...t.elevation.floating,
+    ...(t.scheme === 'dark' ? { borderTopWidth: 1, borderLeftWidth: 1, borderRightWidth: 1, borderColor: t.colors.border } : {}),
   },
-  header: { paddingTop: t.space.sm, paddingHorizontal: t.gutter },
+  header: { paddingTop: t.space.xs, paddingHorizontal: t.gutter },
+  handleHit: { alignItems: 'center', justifyContent: 'center', paddingVertical: t.space.sm2 },
   handle: {
-    alignSelf: 'center',
     width: 40,
     height: 4,
-    borderRadius: 2,
-    backgroundColor: t.colors.borderStrong,
-    marginBottom: t.space.md,
+    borderRadius: t.radius.pill,
+    backgroundColor: t.colors.borderControl,
   },
-  titleRow: { flexDirection: 'row', alignItems: 'center', marginBottom: t.space.sm },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.sm },
   title: { flex: 1 },
-  body: { paddingHorizontal: t.gutter, paddingTop: t.space.sm },
+  body: { paddingHorizontal: t.gutter, paddingTop: t.space.xs2 },
 }));

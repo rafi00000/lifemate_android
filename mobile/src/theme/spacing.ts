@@ -1,10 +1,13 @@
-/** 4-point spacing scale. Use these names, never raw numbers, for layout. */
+/** 4-point spacing scale with intermediate steps to prevent arithmetic hacks. */
 export const space = {
   none: 0,
   xxs: 2,
   xs: 4,
+  xs2: 6,
   sm: 8,
+  sm2: 10,
   md: 12,
+  md2: 14,
   lg: 16,
   xl: 20,
   xxl: 24,
@@ -16,11 +19,13 @@ export const space = {
 export const SCREEN_GUTTER = space.xl;
 
 export const radius = {
+  xxs: 4,
   xs: 8,
   sm: 12,
   md: 16,
   lg: 20,
-  xl: 28,
+  xl: 24,
+  xxl: 28,
   pill: 999,
 } as const;
 

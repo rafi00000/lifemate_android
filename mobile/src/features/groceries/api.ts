@@ -117,7 +117,7 @@ export function useRestoreGroceryItems(listId: string) {
 export function useCheckoutCart(listId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { amount: number; category: ExpenseCategory; date: string; note: string; clearCart: boolean }) =>
+    mutationFn: (input: { amount: number; category: ExpenseCategory; date: string; note: string; clearCart: boolean; walletId?: string | null }) =>
       groceriesRepo.checkoutCartToExpense(listId, input),
     onSuccess: (_res, vars) =>
       Promise.all([invalidateLists(qc, listId), invalidateMoney(qc, monthKey(vars.date))]),

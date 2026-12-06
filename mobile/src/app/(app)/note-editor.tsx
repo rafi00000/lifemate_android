@@ -4,7 +4,7 @@ import { Pressable, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useConfirm } from '@/components/feedback/dialog';
 import { SkeletonList } from '@/components/feedback/skeleton';
-import { ErrorState } from '@/components/feedback/states';
+import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -29,7 +29,20 @@ export default function NoteEditorScreen() {
   if (id && !existing.data) {
     return (
       <EditorScaffold title="Note" footer={null}>
-        {existing.isError ? <ErrorState message={errorMessage(existing.error)} onRetry={() => void existing.refetch()} /> : <SkeletonList count={3} />}
+        {existing.isPending ? (
+          <SkeletonList count={3} />
+        ) : existing.isError ? (
+          <ErrorState message={errorMessage(existing.error)} onRetry={() => void existing.refetch()} />
+        ) : (
+          <EmptyState
+            icon="file-text"
+            title="Note not found"
+            message="This note may have been deleted."
+            actionLabel="Go back"
+            actionIcon="arrow-left"
+            onAction={() => goBack()}
+          />
+        )}
       </EditorScaffold>
     );
   }
@@ -50,6 +63,7 @@ function NoteForm({ note }: { note?: Note }) {
   const [body, setBody] = useState(note?.body ?? '');
   const [pinned, setPinned] = useState(note?.pinned ?? false);
   const [items, setItems] = useState<DraftItem[]>(() => note?.checklist.map(withKey) ?? []);
+  const [focusKey, setFocusKey] = useState<string | null>(null);
   const [error, setError] = useState<string>();
 
   const cleanItems = items.filter((i) => i.text.trim()).map(({ id: itemId, text, done }) => ({ id: itemId, text: text.trim(), done }));
@@ -71,8 +85,20 @@ function NoteForm({ note }: { note?: Note }) {
 
   const destroy = async () => {
     if (!id || !(await confirm({ title: 'Delete this note?', confirmLabel: 'Delete', destructive: true }))) return;
-    remove.mutate(id, { onSuccess: () => toast.success('Note deleted'), onError: (err) => toast.error(errorMessage(err)) });
-    goBack();
+    remove.mutate(id, {
+      onSuccess: () => {
+        toast.success('Note deleted');
+        goBack();
+      },
+      onError: (err) => toast.error(errorMessage(err)),
+    });
+  };
+
+  const appendItem = () => {
+    if (items.length >= 100) return;
+    const next = withKey({ text: '', done: false });
+    setFocusKey(next.key);
+    setItems((l) => [...l, next]);
   };
 
   const updateItem = (key: string, patch: Partial<DraftItem>) => setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)));
@@ -125,22 +151,21 @@ function NoteForm({ note }: { note?: Note }) {
               onChangeText={(text) => updateItem(item.key, { text })}
               placeholder="List item"
               placeholderTextColor={t.colors.textTertiary}
+              autoFocus={focusKey === item.key}
               maxLength={200}
               maxFontSizeMultiplier={MAX_FONT_SCALE}
               style={[t.typography.body, styles.itemInput, { color: item.done ? t.colors.textTertiary : t.colors.text }, item.done && styles.strike]}
               accessibilityLabel="Checklist item"
               returnKeyType="next"
-              onSubmitEditing={() =>
-                setItems((l) => (l.length < 100 ? [...l, withKey({ text: '', done: false })] : l))
-              }
+              onSubmitEditing={appendItem}
             />
-            <IconButton icon="x" label="Remove item" size={32} tone="textTertiary" onPress={() => setItems((l) => l.filter((i) => i.key !== item.key))} />
+            <IconButton icon="x" label="Remove item" size={38} tone="textTertiary" onPress={() => setItems((l) => l.filter((i) => i.key !== item.key))} />
           </Animated.View>
         ))}
         {items.length < 100 ? (
           <Pressable
-            style={styles.addItem}
-            onPress={() => setItems((l) => [...l, withKey({ text: '', done: false })])}
+            style={({ pressed }) => [styles.addItem, pressed && { opacity: 0.7 }]}
+            onPress={appendItem}
             accessibilityRole="button"
             accessibilityLabel="Add checklist item">
             <Icon name="plus-square" size={20} tone="primary" />

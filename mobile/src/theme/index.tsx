@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { StyleSheet, useColorScheme } from 'react-native';
 import { usePreferences } from '@/store/preferences';
-import { categoryColors, darkColors, lightColors, type ColorTokens } from './colors';
+import { categoryColors, darkCategoryColors, darkColors, lightColors, type ColorTokens } from './colors';
 import { elevation } from './elevation';
 import { radius, SCREEN_GUTTER, space } from './spacing';
 import { typography } from './typography';
@@ -9,7 +9,7 @@ import { typography } from './typography';
 export interface Theme {
   scheme: 'light' | 'dark';
   colors: ColorTokens;
-  categoryColors: typeof categoryColors;
+  categoryColors: Record<keyof typeof categoryColors, string>;
   typography: typeof typography;
   space: typeof space;
   radius: typeof radius;
@@ -22,7 +22,7 @@ function buildTheme(scheme: 'light' | 'dark'): Theme {
   return {
     scheme,
     colors,
-    categoryColors,
+    categoryColors: scheme === 'dark' ? darkCategoryColors : categoryColors,
     typography,
     space,
     radius,
@@ -64,7 +64,7 @@ export function makeStyles<T extends StyleSheet.NamedStyles<T>>(factory: (theme:
   };
 }
 
-export { categoryColors, lightColors, darkColors, type ColorTokens } from './colors';
+export { categoryColors, darkCategoryColors, lightColors, darkColors, type ColorTokens } from './colors';
 export { typography, fonts, MAX_FONT_SCALE, type TypographyVariant } from './typography';
 export { space, radius, SCREEN_GUTTER, HIT_TARGET, TAB_BAR_HEIGHT } from './spacing';
 export * from './motion';

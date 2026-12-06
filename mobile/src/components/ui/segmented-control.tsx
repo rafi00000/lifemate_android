@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, View, type LayoutChangeEvent } from 'react-native';
-import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { makeStyles, spring } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { Text } from './text';
@@ -12,17 +12,34 @@ interface SegmentedControlProps<T extends string> {
   accessibilityLabel?: string;
 }
 
-/** Segments with a thumb that glides to the selected option. */
+/**
+ * Segments with an elevated `surfaceRaised` thumb that snaps to the initial
+ * selection on mount (never slides from 0) and glides smoothly on changes.
+ */
 export function SegmentedControl<T extends string>({ options, value, onChange, accessibilityLabel }: SegmentedControlProps<T>) {
   const styles = useStyles();
   const [width, setWidth] = useState(0);
+  const initialized = useRef(false);
   const index = Math.max(0, options.findIndex((o) => o.value === value));
-  const segment = width / options.length;
+  const segment = options.length > 0 ? width / options.length : 0;
+  const tx = useSharedValue(0);
+
+  useEffect(() => {
+    if (segment <= 0) return;
+    if (!initialized.current) {
+      initialized.current = true;
+      tx.set(index * segment);
+    } else {
+      tx.set(withSpring(index * segment, spring.glide));
+    }
+  }, [index, segment, tx]);
 
   const thumbStyle = useAnimatedStyle(() => ({
     width: segment,
-    transform: [{ translateX: withSpring(index * segment, spring.glide) }],
+    transform: [{ translateX: tx.get() }],
   }));
+
+  if (options.length === 0) return null;
 
   return (
     <View
@@ -36,8 +53,8 @@ export function SegmentedControl<T extends string>({ options, value, onChange, a
         return (
           <Pressable
             key={o.value}
-            style={styles.segment}
-            hitSlop={6}
+            style={({ pressed }) => [styles.segment, !selected && pressed && styles.segmentPressed]}
+            hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             accessibilityLabel={o.count != null ? `${o.label}, ${o.count}` : o.label}
@@ -61,18 +78,20 @@ export function SegmentedControl<T extends string>({ options, value, onChange, a
 const useStyles = makeStyles((t) => ({
   track: {
     flexDirection: 'row',
-    padding: 4,
+    padding: t.space.xs,
     borderRadius: t.radius.md,
     backgroundColor: t.colors.surfaceMuted,
   },
   thumb: {
     position: 'absolute',
-    top: 4,
-    bottom: 4,
-    left: 4,
+    top: t.space.xs,
+    bottom: t.space.xs,
+    left: t.space.xs,
     borderRadius: t.radius.sm,
-    backgroundColor: t.colors.surface,
+    backgroundColor: t.colors.surfaceRaised,
     ...t.elevation.card,
+    ...(t.scheme === 'dark' ? t.elevation.hairline : {}),
   },
-  segment: { flex: 1, height: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: t.space.xs },
+  segment: { flex: 1, minHeight: 38, alignItems: 'center', justifyContent: 'center', paddingHorizontal: t.space.xs2, paddingVertical: t.space.xs2 },
+  segmentPressed: { opacity: 0.7 },
 }));

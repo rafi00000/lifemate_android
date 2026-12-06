@@ -153,6 +153,8 @@ export interface PayBillOptions {
   logExpense: boolean;
   /** Optional override for variable utility bills (electricity, gas, water). */
   amount?: number;
+  /** Optional wallet to deduct from when logging an expense. */
+  walletId?: string | null;
 }
 
 /**
@@ -193,18 +195,28 @@ export async function payBill(id: string, input: PayBillOptions): Promise<{ data
     if (res.changes === 0) throw new LocalDbError('CONFLICT', 'This bill was already paid.');
 
     if (expenseId) {
+      const walletId = input.walletId ?? null;
       await db.runAsync(
-        `INSERT INTO expenses (id, amount, category, note, date, bill_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO expenses (id, amount, category, note, date, bill_id, wallet_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         expenseId,
         payAmount,
         bill.category,
         bill.name,
         input.paidOn,
         bill.id,
+        walletId,
         now,
         now,
       );
+      if (walletId) {
+        await db.runAsync(
+          'UPDATE wallets SET balance = balance - ?, updated_at = ? WHERE id = ?',
+          payAmount,
+          now,
+          walletId,
+        );
+      }
     }
   });
 
@@ -225,7 +237,19 @@ export async function undoBillPayment(id: string): Promise<Bill> {
 
   await db.withTransactionAsync(async () => {
     if (last.expense) {
+      const exp = await db.getFirstAsync<{ amount: number; wallet_id: string | null }>(
+        'SELECT amount, wallet_id FROM expenses WHERE id = ?',
+        last.expense,
+      );
       await db.runAsync('DELETE FROM expenses WHERE id = ?', last.expense);
+      if (exp?.wallet_id) {
+        await db.runAsync(
+          'UPDATE wallets SET balance = balance + ?, updated_at = ? WHERE id = ?',
+          exp.amount,
+          now,
+          exp.wallet_id,
+        );
+      }
     }
     await db.runAsync(
       `UPDATE bills

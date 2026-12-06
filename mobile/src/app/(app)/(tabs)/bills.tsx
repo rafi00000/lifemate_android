@@ -74,14 +74,14 @@ export default function BillsScreen() {
           </Animated.View>
         ) : null}
 
-        <View style={styles.segment}>
+        <View style={[styles.segment, !(unpaid.data && unpaid.data.length > 0) && styles.segmentCompact]}>
           <SegmentedControl<View_>
             value={view}
             onChange={setView}
             accessibilityLabel="Bill filter"
             options={[
-              { value: 'upcoming', label: 'Upcoming', count: unpaid.data?.length },
-              { value: 'paid', label: 'Paid one-offs' },
+              { value: 'upcoming', label: tr('segUpcoming'), count: unpaid.data?.length },
+              { value: 'paid', label: tr('segPaid') },
             ]}
           />
         </View>
@@ -140,7 +140,7 @@ export default function BillsScreen() {
           ))
         )}
       </Screen>
-      <Fab label="Add bill" onPress={() => router.push('/bill-editor')} testID="bills-fab" />
+      <Fab aboveTabBar label="Add bill" onPress={() => router.push('/bill-editor')} testID="bills-fab" />
       <PayBillSheet bill={paying} onClose={() => setPaying(null)} />
     </>
   );
@@ -159,6 +159,7 @@ const useStyles = makeStyles((t) => ({
     backgroundColor: t.colors.dangerSoft,
   },
   segment: { marginTop: t.space.xl, marginBottom: t.space.xl },
+  segmentCompact: { marginTop: 0 },
   section: { marginBottom: t.space.xl },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: t.space.sm, paddingHorizontal: t.space.xs },
   inner: { paddingHorizontal: t.space.lg },

@@ -7,6 +7,7 @@ import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { StackHeader } from '@/components/layout/headers';
 import { ChipGroup } from '@/components/ui/chip';
 import { IconButton } from '@/components/ui/icon-button';
+import { Divider } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { useAllCategories } from '@/features/categories/api';
@@ -80,6 +81,7 @@ export default function ExpensesScreen() {
           onChangeText={setSearch}
           placeholder="Search expense notes…"
           icon="search"
+          clearable
           returnKeyType="search"
           accessibilityLabel="Search expenses"
         />
@@ -93,7 +95,7 @@ export default function ExpensesScreen() {
         {allItems.length > 0 ? (
           <View style={styles.totalBar}>
             <Text variant="label" tone="textSecondary">
-              {allItems.length} item{allItems.length === 1 ? '' : 's'} shown
+              {allItems.length}{q.hasNextPage ? '+' : ''} item{allItems.length === 1 ? '' : 's'} shown
             </Text>
             <Text variant="amountSmall">{formatMoney(filteredTotal)}</Text>
           </View>
@@ -112,6 +114,8 @@ export default function ExpensesScreen() {
           keyExtractor={(e) => e.id}
           contentContainerStyle={[styles.pad, { paddingBottom: insets.bottom + 24 }]}
           stickySectionHeadersEnabled={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           onEndReachedThreshold={0.4}
           onEndReached={() => {
             if (q.hasNextPage && !q.isFetchingNextPage) void q.fetchNextPage();
@@ -128,18 +132,31 @@ export default function ExpensesScreen() {
               </Text>
             </View>
           )}
-          renderItem={({ item }) => (
-            <View style={styles.item}>
-              <ExpenseRow expense={item} onPress={openExpense} />
-            </View>
-          )}
+          renderItem={({ item, index, section }) => {
+            const isFirst = index === 0;
+            const isLast = index === section.data.length - 1;
+            return (
+              <View style={[styles.item, isFirst && styles.itemFirst, isLast && styles.itemLast]}>
+                {!isFirst ? <Divider inset={52} /> : null}
+                <ExpenseRow expense={item} onPress={openExpense} />
+              </View>
+            );
+          }}
           ListEmptyComponent={
             <EmptyState
               icon={search || category !== 'all' ? 'search' : 'credit-card'}
               title={search || category !== 'all' ? 'No matching expenses' : `No expenses in ${formatMonth(month)}`}
               message={search || category !== 'all' ? 'Try clearing your search or category filter.' : 'Tap + above to log an expense for this month.'}
-              actionLabel={search || category !== 'all' ? undefined : 'Add expense'}
-              onAction={search || category !== 'all' ? undefined : () => setAdding(true)}
+              actionLabel={search || category !== 'all' ? 'Clear filters' : 'Add expense'}
+              actionIcon={search || category !== 'all' ? 'x' : 'plus'}
+              onAction={
+                search || category !== 'all'
+                  ? () => {
+                      setSearch('');
+                      setCategory('all');
+                    }
+                  : () => setAdding(true)
+              }
             />
           }
           ListFooterComponent={q.isFetchingNextPage ? <ActivityIndicator color={t.colors.primary} style={styles.footer} /> : null}
@@ -156,6 +173,8 @@ const useStyles = makeStyles((t) => ({
   totalBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: t.space.xs, paddingTop: t.space.xs },
   pad: { paddingHorizontal: t.gutter },
   header: { flexDirection: 'row', justifyContent: 'space-between', paddingTop: t.space.lg, paddingBottom: t.space.xs, paddingHorizontal: t.space.xs },
-  item: { backgroundColor: t.colors.surface, paddingHorizontal: t.space.lg, borderRadius: t.radius.md, marginTop: t.space.xs },
+  item: { backgroundColor: t.colors.surface, paddingHorizontal: t.space.lg },
+  itemFirst: { borderTopLeftRadius: t.radius.lg, borderTopRightRadius: t.radius.lg },
+  itemLast: { borderBottomLeftRadius: t.radius.lg, borderBottomRightRadius: t.radius.lg },
   footer: { paddingVertical: t.space.xl },
 }));

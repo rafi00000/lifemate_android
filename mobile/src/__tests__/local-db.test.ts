@@ -456,6 +456,21 @@ describe('local SQLite repositories (real SQLite)', () => {
     // Deleting income transaction reverses wallet balance
     await walletsRepo.deleteWalletTransaction(inc.id);
     expect((await walletsRepo.getWallet(bkash.id)).balance).toBe(-50000);
+
+    // Wallet-aware bill payment deducts balance & undo refunds it atomically
+    const bill = await billsRepo.createBill({
+      name: 'Gas',
+      amount: 108000,
+      category: 'bills',
+      dueDate: '2026-04-12',
+      recurrence: 'monthly',
+      reminderDaysBefore: 1,
+      notes: '',
+    });
+    await billsRepo.payBill(bill.id, { dueDate: '2026-04-12', paidOn: '2026-04-10', logExpense: true, walletId: cash.id });
+    expect((await walletsRepo.getWallet(cash.id)).balance).toBe(87000);
+    await billsRepo.undoBillPayment(bill.id);
+    expect((await walletsRepo.getWallet(cash.id)).balance).toBe(195000);
   });
 
   it('builds unified month calendar agenda, handles leap-year yearly countdowns, i18n, and v3 backup round-trip', async () => {

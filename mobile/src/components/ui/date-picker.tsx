@@ -26,6 +26,14 @@ export function Calendar({ value, onChange, minDate }: CalendarProps) {
   const styles = useStyles();
   const today = useToday();
   const [month, setMonth] = useState(monthKey(value ?? today));
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    if (value) {
+      const nextMonth = monthKey(value);
+      if (nextMonth !== month) setMonth(nextMonth);
+    }
+  }
   const days = useMemo(() => monthGrid(month, 6 /* Saturday: Bangladesh week */), [month]);
   const weekdayOrder = [6, 0, 1, 2, 3, 4, 5];
 
@@ -67,7 +75,7 @@ export function Calendar({ value, onChange, minDate }: CalendarProps) {
                 <Text
                   variant="callout"
                   color={selected ? t.colors.onPrimary : undefined}
-                  tone={!inMonth || disabled ? 'textTertiary' : isToday ? 'primary' : 'text'}
+                  tone={!inMonth || disabled ? 'textTertiary' : isToday ? 'primaryStrong' : 'text'}
                   style={[!inMonth && styles.faded, disabled && styles.faded]}>
                   {Number(date.slice(8))}
                 </Text>

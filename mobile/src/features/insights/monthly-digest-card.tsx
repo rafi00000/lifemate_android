@@ -1,14 +1,14 @@
 import { router } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { Card } from '@/components/ui/card';
 import { Icon, type IconName } from '@/components/ui/icon';
+import { ListRow } from '@/components/ui/list-row';
 import { Divider } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
 import { useMonthlyDigest } from '@/features/insights/api';
 import { useI18n } from '@/i18n';
 import { makeStyles, useTheme } from '@/theme';
 import { formatMonth } from '@/utils/date';
-import { formatMoney } from '@/utils/money';
 
 interface MonthlyDigestCardProps {
   month: string;
@@ -16,14 +16,14 @@ interface MonthlyDigestCardProps {
 }
 
 /**
- * 100% offline local SQLite monthly digest: summarizes safe daily spend,
- * committed upcoming bills, task completion rate, habit consistency, goals,
- * and net IOUs in a single scannable card.
+ * 100% offline local SQLite monthly digest: summarizes income vs spending,
+ * safe daily spend, committed bills, task completion rate, habit consistency,
+ * savings goals, and net IOUs using standardized `ListRow`s.
  */
 export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
   const t = useTheme();
   const styles = useStyles();
-  const { tr } = useI18n();
+  const { tr, money, digits } = useI18n();
   const digest = useMonthlyDigest(month, today);
   const d = digest.data;
 
@@ -58,16 +58,19 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
       key: 'wallets',
       icon: 'credit-card',
       tint: t.colors.primary,
-      label: d.incomeTotal > 0 ? 'Income vs spending' : 'Wallet balance',
+      label: d.incomeTotal > 0 ? tr('digestIncomeVsSpend') : tr('digestWalletBalance'),
       value:
         d.incomeTotal > 0
           ? net >= 0
-            ? `+${formatMoney(net)}`
-            : `−${formatMoney(-net)}`
+            ? `+${money(net)}`
+            : `−${money(-net)}`
           : d.netWalletBalance < 0
-            ? `−${formatMoney(-d.netWalletBalance)}`
-            : formatMoney(d.netWalletBalance),
-      hint: d.incomeTotal > 0 ? `Income ${formatMoney(d.incomeTotal)} · Wallets ${formatMoney(d.netWalletBalance)}` : 'Across all offline wallets',
+            ? `−${money(-d.netWalletBalance)}`
+            : money(d.netWalletBalance),
+      hint:
+        d.incomeTotal > 0
+          ? `${money(d.incomeTotal)} · ${money(d.netWalletBalance)}`
+          : undefined,
       onPress: () => router.push('/wallets' as never),
     });
   }
@@ -77,17 +80,20 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
       key: 'safe-daily',
       icon: 'shield',
       tint: t.colors.primary,
-      label: 'Safe to spend / day',
-      value: `${formatMoney(Math.floor(d.safeDailySpend / 100) * 100)}`,
-      hint: d.committedUpcomingBills > 0 ? `After ${formatMoney(d.committedUpcomingBills)} in unpaid bills` : 'Based on your monthly budget',
+      label: tr('digestSafeDaily'),
+      value: `${money(Math.floor(d.safeDailySpend / 100) * 100)}`,
+      hint:
+        d.committedUpcomingBills > 0
+          ? `After ${money(d.committedUpcomingBills)} in unpaid bills`
+          : undefined,
     });
   } else if (d.committedUpcomingBills > 0) {
     rows.push({
       key: 'bills',
       icon: 'calendar',
       tint: t.colors.warning,
-      label: 'Unpaid bills this month',
-      value: formatMoney(d.committedUpcomingBills),
+      label: tr('digestUnpaidBills'),
+      value: money(d.committedUpcomingBills),
       onPress: () => router.push('/bills'),
     });
   }
@@ -97,11 +103,11 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
       key: 'tasks',
       icon: 'check-circle',
       tint: t.colors.success,
-      label: 'Tasks finished',
-      value: `${d.taskCompletionRate}%`,
+      label: tr('digestTasksFinished'),
+      value: digits(`${d.taskCompletionRate}%`),
       hint: d.bestTaskWeekday
-        ? `${d.tasksCompleted} done · Best day: ${d.bestTaskWeekday}`
-        : `${d.tasksCompleted} of ${d.tasksTotalRelevant} done`,
+        ? `${digits(String(d.tasksCompleted))} done · Best day: ${d.bestTaskWeekday}`
+        : `${digits(String(d.tasksCompleted))}/${digits(String(d.tasksTotalRelevant))}`,
       onPress: () => router.push('/tasks'),
     });
   }
@@ -110,10 +116,10 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
     rows.push({
       key: 'habits',
       icon: 'activity',
-      tint: '#5E9C86',
-      label: 'Habit consistency',
-      value: `${d.habitConsistencyPct}%`,
-      hint: `${d.habitCheckInsThisMonth} check-in${d.habitCheckInsThisMonth === 1 ? '' : 's'} in ${formatMonth(month, true)}`,
+      tint: t.categoryColors.food,
+      label: tr('digestHabitConsistency'),
+      value: digits(`${d.habitConsistencyPct}%`),
+      hint: digits(`${d.habitCheckInsThisMonth} · ${formatMonth(month, true)}`),
       onPress: () => router.push('/habits' as never),
     });
   }
@@ -122,10 +128,10 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
     rows.push({
       key: 'goals',
       icon: 'target',
-      tint: '#6C8EB8',
-      label: 'Active savings goals',
-      value: formatMoney(d.goalsTotalSaved),
-      hint: `of ${formatMoney(d.goalsTotalTarget)} target`,
+      tint: t.categoryColors.transport,
+      label: tr('digestSavingsGoals'),
+      value: money(d.goalsTotalSaved),
+      hint: `/ ${money(d.goalsTotalTarget)}`,
       onPress: () => router.push('/goals' as never),
     });
   }
@@ -133,16 +139,19 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
   if (d.netOwedToMe > 0 || d.netIOwe > 0) {
     const netText =
       d.netOwedToMe > 0 && d.netIOwe > 0
-        ? `Owed ${formatMoney(d.netOwedToMe)} · Owe ${formatMoney(d.netIOwe)}`
+        ? `+${money(d.netOwedToMe)} · −${money(d.netIOwe)}`
         : d.netOwedToMe > 0
-          ? `${formatMoney(d.netOwedToMe)} owed to you`
-          : `You owe ${formatMoney(d.netIOwe)}`;
+          ? `+${money(d.netOwedToMe)}`
+          : `−${money(d.netIOwe)}`;
     rows.push({
       key: 'ious',
       icon: 'users',
       tint: d.netIOwe > d.netOwedToMe ? t.colors.warning : t.colors.primary,
-      label: 'Lend & borrow balance',
-      value: d.netOwedToMe >= d.netIOwe ? `+${formatMoney(d.netOwedToMe - d.netIOwe)}` : `−${formatMoney(d.netIOwe - d.netOwedToMe)}`,
+      label: tr('digestIouBalance'),
+      value:
+        d.netOwedToMe >= d.netIOwe
+          ? `+${money(d.netOwedToMe - d.netIOwe)}`
+          : `−${money(d.netIOwe - d.netOwedToMe)}`,
       hint: netText,
       onPress: () => router.push('/ious' as never),
     });
@@ -157,39 +166,20 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
         </Text>
       </View>
       <Divider />
-      <View style={styles.list}>
-        {rows.map((r, i) => {
-          const inner = (
-            <View style={styles.row}>
-              <View style={[styles.dotIcon, { backgroundColor: `${r.tint}22` }]}>
-                <Icon name={r.icon} size={16} color={r.tint} />
-              </View>
-              <View style={styles.flex}>
-                <Text variant="bodyMedium">{r.label}</Text>
-                {r.hint ? (
-                  <Text variant="caption" tone="textSecondary">
-                    {r.hint}
-                  </Text>
-                ) : null}
-              </View>
-              <Text variant="amount">{r.value}</Text>
-              {r.onPress ? <Icon name="chevron-right" size={16} tone="textTertiary" /> : null}
-            </View>
-          );
-          return (
-            <View key={r.key}>
-              {i > 0 ? <Divider inset={52} /> : null}
-              {r.onPress ? (
-                <Pressable onPress={r.onPress} accessibilityRole="button" accessibilityLabel={`${r.label}: ${r.value}`}>
-                  {inner}
-                </Pressable>
-              ) : (
-                inner
-              )}
-            </View>
-          );
-        })}
-      </View>
+      {rows.map((r, i) => (
+        <View key={r.key}>
+          {i > 0 ? <Divider inset={68} /> : null}
+          <ListRow
+            icon={r.icon}
+            iconColor={r.tint}
+            title={r.label}
+            subtitle={r.hint}
+            value={r.value}
+            onPress={r.onPress}
+            chevron={Boolean(r.onPress)}
+          />
+        </View>
+      ))}
     </Card>
   );
 }
@@ -197,7 +187,4 @@ export function MonthlyDigestCard({ month, today }: MonthlyDigestCardProps) {
 const useStyles = makeStyles((t) => ({
   flex: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm, paddingHorizontal: t.space.lg, paddingVertical: t.space.md },
-  list: { paddingHorizontal: t.space.lg },
-  row: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.md },
-  dotIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
 }));

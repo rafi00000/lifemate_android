@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'react-native-reanimated';
+import { useI18n } from '@/i18n';
 import { duration } from '@/theme';
 import { formatMoney } from '@/utils/money';
 import { Text, type TextProps } from './text';
@@ -20,6 +21,7 @@ const easeOutCubic = (x: number) => 1 - (1 - x) ** 3;
  */
 export function AnimatedAmount({ value, format = formatMoney, ...textProps }: AnimatedAmountProps) {
   const reduceMotion = useReducedMotion();
+  const { digits } = useI18n();
   const [shown, setShown] = useState(value);
   const fromRef = useRef(value);
 
@@ -44,8 +46,8 @@ export function AnimatedAmount({ value, format = formatMoney, ...textProps }: An
   }, [value, reduceMotion]);
 
   return (
-    <Text accessibilityLabel={format(value)} {...textProps}>
-      {format(shown)}
+    <Text accessibilityLabel={digits(format(value))} {...textProps}>
+      {digits(format(shown))}
     </Text>
   );
 }

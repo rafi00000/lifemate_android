@@ -19,6 +19,7 @@ import {
   useTriggerQuickSpend,
   useWallets,
 } from '@/features/wallets/api';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { makeStyles, useTheme } from '@/theme';
 import type { ExpenseCategory, QuickSpend } from '@/types/api';
@@ -36,6 +37,7 @@ export function QuickSpendsBar({ defaultDate, title = '1-Tap Quick Spend' }: { d
   const styles = useStyles();
   const toast = useToast();
   const confirm = useConfirm();
+  const { tr, money } = useI18n();
   const { getMeta } = useAllCategories();
   const shortcuts = useQuickSpends();
   const trigger = useTriggerQuickSpend();
@@ -87,7 +89,7 @@ export function QuickSpendsBar({ defaultDate, title = '1-Tap Quick Spend' }: { d
           </Text>
           {list.length > 0 ? (
             <Text variant="caption" tone="textTertiary">
-              Hold to remove
+              {tr('quickSpendHoldHint')}
             </Text>
           ) : null}
         </View>
@@ -97,27 +99,34 @@ export function QuickSpendsBar({ defaultDate, title = '1-Tap Quick Spend' }: { d
             return (
               <Pressable
                 key={item.id}
+                disabled={trigger.isPending}
                 onPress={() => handleTap(item)}
                 onLongPress={() => void handleLongPress(item)}
-                style={[styles.pill, { backgroundColor: t.colors.surface, borderColor: t.colors.border }]}
+                hitSlop={{ top: 4, bottom: 4, left: 0, right: 0 }}
+                style={({ pressed }) => [
+                  styles.pill,
+                  { backgroundColor: t.colors.surface, borderColor: t.colors.border },
+                  (pressed || trigger.isPending) && { opacity: 0.7 },
+                ]}
                 accessibilityRole="button"
-                accessibilityLabel={`Quick spend ${item.label} ${formatMoney(item.amount)}`}>
+                accessibilityLabel={`${item.label} ${money(item.amount)}`}>
                 <View style={[styles.dot, { backgroundColor: meta.color }]} />
                 <Text variant="label">{item.label}</Text>
                 <Text variant="amountSmall" tone="primaryStrong">
-                  {formatMoney(item.amount)}
+                  {money(item.amount)}
                 </Text>
               </Pressable>
             );
           })}
           <Pressable
             onPress={() => setAdding(true)}
-            style={[styles.pill, styles.addPill, { borderColor: t.colors.primary }]}
+            hitSlop={{ top: 4, bottom: 4, left: 0, right: 0 }}
+            style={({ pressed }) => [styles.pill, styles.addPill, { borderColor: t.colors.primary }, pressed && { opacity: 0.7 }]}
             accessibilityRole="button"
-            accessibilityLabel="Add quick spend shortcut">
+            accessibilityLabel={tr('quickSpendAddFirst')}>
             <Icon name="plus" size={14} tone="primary" />
             <Text variant="label" tone="primary">
-              {list.length === 0 ? 'Add 1-tap shortcut' : 'Add'}
+              {list.length === 0 ? tr('quickSpendAddFirst') : tr('quickSpendAdd')}
             </Text>
           </Pressable>
         </ScrollView>
@@ -181,7 +190,17 @@ function NewQuickSpendForm({ onClose }: { onClose: () => void }) {
   return (
     <View style={styles.sheet}>
       <FormError message={error} />
-      <TextField label="Shortcut label" value={label} onChangeText={setLabel} placeholder="e.g. Rickshaw, Coffee, Lunch" maxLength={40} autoFocus />
+      <TextField
+        label="Shortcut label"
+        value={label}
+        onChangeText={(v) => {
+          setLabel(v);
+          if (error) setError(undefined);
+        }}
+        placeholder="e.g. Rickshaw, Coffee, Lunch"
+        maxLength={40}
+        autoFocus
+      />
       <AmountInput value={amountText} onChangeText={setAmountText} label="Amount" onSubmitEditing={submit} />
       <ChipGroup<ExpenseCategory> scroll value={category} onChange={setCategory} options={categoryOptions} />
       {walletList.length > 0 ? (
@@ -219,9 +238,10 @@ const useStyles = makeStyles((t) => ({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: t.space.xs + 2,
-    paddingHorizontal: t.space.md,
-    paddingVertical: t.space.sm + 2,
+    gap: t.space.xs2,
+    minHeight: 42,
+    paddingHorizontal: t.space.md2,
+    paddingVertical: t.space.sm,
     borderRadius: t.radius.pill,
     borderWidth: 1,
   },

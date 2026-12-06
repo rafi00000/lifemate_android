@@ -1,4 +1,4 @@
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { makeStyles, useTheme } from '@/theme';
 import { Icon, type IconName } from './icon';
 import { Text } from './text';
@@ -71,8 +71,8 @@ export function IconBadge({ icon, color, size = 40 }: { icon: IconName; color?: 
       style={{
         width: size,
         height: size,
-        borderRadius: size * 0.36,
-        backgroundColor: color ? `${color}22` : t.colors.primarySoft,
+        borderRadius: size * 0.34,
+        backgroundColor: color ? `${color}1F` : t.colors.primarySoft,
         alignItems: 'center',
         justifyContent: 'center',
       }}>
@@ -81,9 +81,9 @@ export function IconBadge({ icon, color, size = 40 }: { icon: IconName; color?: 
   );
 }
 
-export function Divider({ inset = 0 }: { inset?: number }) {
+export function Divider({ inset = 0, style }: { inset?: number; style?: StyleProp<ViewStyle> }) {
   const t = useTheme();
-  return <View style={{ height: 1, backgroundColor: t.colors.border, marginLeft: inset }} />;
+  return <View style={[{ height: StyleSheet.hairlineWidth, backgroundColor: t.colors.border, marginLeft: inset }, style]} />;
 }
 
 const useStyles = makeStyles((t) => ({
@@ -92,8 +92,8 @@ const useStyles = makeStyles((t) => ({
     alignItems: 'center',
     gap: t.space.xs,
     alignSelf: 'flex-start',
-    paddingHorizontal: t.space.sm + 2,
-    paddingVertical: 3,
+    paddingHorizontal: t.space.sm2,
+    paddingVertical: t.space.xxs + 1,
     borderRadius: t.radius.pill,
   },
 }));

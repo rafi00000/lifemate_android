@@ -4,13 +4,13 @@ import { Icon, type IconName } from './icon';
 import { PressableScale } from './pressable-scale';
 import { Text } from './text';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'dangerGhost';
 
 interface ButtonProps {
   label: string;
   onPress?: () => void;
   variant?: ButtonVariant;
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
   icon?: IconName;
   loading?: boolean;
   disabled?: boolean;
@@ -25,8 +25,8 @@ interface ButtonProps {
  *  - primary: the one main action on a screen or sheet
  *  - secondary: soft sage tint, for supporting actions
  *  - ghost: text-only, for low-emphasis actions ("Cancel", "See all")
- *  - danger: destructive confirmations only
- * Loading keeps the button's size (no layout jump) and blocks repeat taps.
+ *  - danger: destructive confirmations (filled red)
+ *  - dangerGhost: text-only destructive actions inside sheets/settings
  */
 export function Button({
   label,
@@ -50,6 +50,7 @@ export function Button({
     secondary: { bg: t.colors.primarySoft, fg: t.colors.primaryStrong },
     ghost: { bg: 'transparent', fg: t.colors.primary },
     danger: { bg: t.colors.danger, fg: t.colors.onPrimary },
+    dangerGhost: { bg: 'transparent', fg: t.colors.dangerText },
   }[variant];
 
   return (
@@ -62,16 +63,16 @@ export function Button({
       accessibilityState={{ disabled: inactive, busy: loading }}
       style={[
         styles.base,
-        size === 'lg' ? styles.lg : styles.md,
+        size === 'lg' ? styles.lg : size === 'sm' ? styles.sm : styles.md,
         { backgroundColor: palette.bg },
-        variant === 'ghost' && styles.ghost,
+        (variant === 'ghost' || variant === 'dangerGhost') && styles.ghost,
         fullWidth && styles.fullWidth,
         disabled && styles.disabled,
         style,
       ]}>
       <View style={[styles.content, loading && styles.hidden]}>
-        {icon ? <Icon name={icon} size={18} color={palette.fg} /> : null}
-        <Text variant="button" color={palette.fg} numberOfLines={1}>
+        {icon ? <Icon name={icon} size={size === 'sm' ? 16 : 18} color={palette.fg} /> : null}
+        <Text variant={size === 'sm' ? 'label' : 'button'} color={palette.fg} numberOfLines={1}>
           {label}
         </Text>
       </View>
@@ -86,10 +87,10 @@ const useStyles = makeStyles((t) => ({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: t.space.xl,
-    minHeight: HIT_TARGET,
   },
-  md: { height: HIT_TARGET },
-  lg: { height: 54, borderRadius: t.radius.lg },
+  sm: { minHeight: 40, paddingHorizontal: t.space.md, paddingVertical: t.space.sm, borderRadius: t.radius.sm },
+  md: { minHeight: HIT_TARGET, paddingVertical: t.space.md },
+  lg: { minHeight: 54, paddingVertical: t.space.md2, borderRadius: t.radius.lg },
   ghost: { paddingHorizontal: t.space.md },
   fullWidth: { alignSelf: 'stretch' },
   disabled: { opacity: 0.45 },

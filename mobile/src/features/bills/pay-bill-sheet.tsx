@@ -7,11 +7,12 @@ import { Button } from '@/components/ui/button';
 import { ChipGroup } from '@/components/ui/chip';
 import { Calendar } from '@/components/ui/date-picker';
 import { IconBadge } from '@/components/ui/misc';
-import { Switch } from '@/components/ui/switch';
+import { SwitchRow } from '@/components/ui/switch-row';
 import { Text } from '@/components/ui/text';
 import { useAllCategories } from '@/features/categories/api';
 import { FormError } from '@/features/forms/form-error';
 import { alertToast } from '@/features/money/budget-copy';
+import { useWallets } from '@/features/wallets/api';
 import { useRetained } from '@/hooks/use-retained';
 import { errorMessage } from '@/services/api/errors';
 import { makeStyles } from '@/theme';
@@ -49,6 +50,8 @@ function PayBillPanel({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   const [paidOn, setPaidOn] = useState(today);
   const [pickDate, setPickDate] = useState(false);
   const [logExpense, setLogExpense] = useState(true);
+  const [walletId, setWalletId] = useState<string>('none');
+  const wallets = useWallets();
   const { getMeta } = useAllCategories();
   const [error, setError] = useState<string>();
   const meta = getMeta(bill.category);
@@ -64,7 +67,7 @@ function PayBillPanel({ bill, onClose }: { bill: Bill; onClose: () => void }) {
     }
     setError(undefined);
     pay.mutate(
-      { bill, logExpense, amount: parsedAmount, paidOn },
+      { bill, logExpense, amount: parsedAmount, paidOn, walletId: walletId === 'none' ? null : walletId },
       {
         onSuccess: ({ data: updated, alerts }) => {
           haptics.success();
@@ -140,17 +143,23 @@ function PayBillPanel({ bill, onClose }: { bill: Bill; onClose: () => void }) {
           After paying, this bill moves to its next due date: {formatDayMonth(nextOccurrence(bill.dueDate, bill.recurrence, bill.anchorDay), today)}.
         </Text>
       ) : null}
-      <View style={styles.toggle}>
-        <View style={styles.flex}>
-          <Text variant="bodyMedium">Add to expenses</Text>
-          <Text variant="caption" tone="textSecondary">
-            Counts towards {meta.label.toLowerCase()} spending.
-          </Text>
-        </View>
-        <Switch value={logExpense} onValueChange={setLogExpense} accessibilityLabel="Add this payment to expenses" />
-      </View>
+      <SwitchRow
+        label="Add to expenses"
+        description={`Counts towards ${meta.label.toLowerCase()} spending.`}
+        value={logExpense}
+        onValueChange={setLogExpense}
+      />
+      {logExpense && wallets.data && wallets.data.length > 0 ? (
+        <ChipGroup
+          scroll
+          accessibilityLabel="Paid from wallet"
+          value={walletId}
+          onChange={setWalletId}
+          options={[{ value: 'none', label: 'No wallet' }, ...wallets.data.map((w) => ({ value: w.id, label: w.name }))]}
+        />
+      ) : null}
       <Button
-        label={`Paid ${formatMoney(parsedAmount ?? bill.amount)}`}
+        label={parsedAmount !== null ? `Paid ${formatMoney(parsedAmount)}` : 'Mark as paid'}
         icon="check"
         size="lg"
         fullWidth

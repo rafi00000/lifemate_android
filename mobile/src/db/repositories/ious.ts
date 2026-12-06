@@ -121,6 +121,7 @@ export async function recordIouPayment(input: {
   note?: string;
   date: string;
   logExpense?: boolean;
+  walletId?: string | null;
 }): Promise<{ data: Iou; alerts: BudgetAlert[] }> {
   if (!Number.isInteger(input.amount) || input.amount <= 0) {
     throw new LocalDbError('VALIDATION', 'Enter a valid repayment amount.');
@@ -140,18 +141,28 @@ export async function recordIouPayment(input: {
   const shouldLogExpense = Boolean(input.logExpense && iou.direction === 'borrowed');
   const expenseId = shouldLogExpense ? generateId() : null;
 
+  const walletId = input.walletId ?? null;
   await db.withTransactionAsync(async () => {
     if (expenseId) {
       await db.runAsync(
-        `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, created_at, updated_at)
-         VALUES (?, ?, 'other', ?, ?, NULL, NULL, ?, ?)`,
+        `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, wallet_id, created_at, updated_at)
+         VALUES (?, ?, 'other', ?, ?, NULL, NULL, ?, ?, ?)`,
         expenseId,
         input.amount,
         `Repaid ${iou.personName}${iou.note ? ` (${iou.note})` : ''}`.slice(0, 200),
         input.date,
+        walletId,
         now,
         now,
       );
+      if (walletId) {
+        await db.runAsync(
+          'UPDATE wallets SET balance = balance - ?, updated_at = ? WHERE id = ?',
+          input.amount,
+          now,
+          walletId,
+        );
+      }
     }
     await db.runAsync(
       `INSERT INTO iou_payments (id, iou_id, amount, note, date, expense_id, created_at)

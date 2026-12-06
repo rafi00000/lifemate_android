@@ -56,13 +56,15 @@ export function usePayBill() {
       bill,
       logExpense,
       amount,
+      walletId,
       paidOn = todayString(),
     }: {
       bill: Bill;
       logExpense: boolean;
       amount?: number;
+      walletId?: string | null;
       paidOn?: string;
-    }) => billsRepo.payBill(bill.id, { dueDate: bill.dueDate, paidOn, logExpense, amount }),
+    }) => billsRepo.payBill(bill.id, { dueDate: bill.dueDate, paidOn, logExpense, amount, walletId }),
     onSuccess: (_res, vars) =>
       Promise.all([
         invalidateBills(qc),

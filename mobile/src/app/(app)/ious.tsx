@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useConfirm } from '@/components/feedback/dialog';
 import { SkeletonList } from '@/components/feedback/skeleton';
-import { EmptyState } from '@/components/feedback/states';
+import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { StackHeader } from '@/components/layout/headers';
 import { Screen } from '@/components/layout/screen';
@@ -11,18 +11,21 @@ import { AmountInput } from '@/components/ui/amount-input';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ChipGroup } from '@/components/ui/chip';
 import { DueDateField } from '@/components/ui/date-picker';
 import { Fab } from '@/components/ui/fab';
 import { Divider, IconBadge, Pill } from '@/components/ui/misc';
 import { ProgressBar } from '@/components/ui/progress';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { Switch } from '@/components/ui/switch';
+import { SwitchRow } from '@/components/ui/switch-row';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { FormError } from '@/features/forms/form-error';
 import { useCreateIou, useDeleteIou, useIouPayments, useIous, useRecordIouPayment } from '@/features/ious/api';
 import { alertToast } from '@/features/money/budget-copy';
+import { useWallets } from '@/features/wallets/api';
 import { useToday } from '@/hooks/use-today';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { enterCard, makeStyles, useTheme } from '@/theme';
 import type { Iou, IouDirection } from '@/types/api';
@@ -34,6 +37,7 @@ export default function IousScreen() {
   const t = useTheme();
   const styles = useStyles();
   const today = useToday();
+  const { tr } = useI18n();
   const ious = useIous('all');
 
   const [tab, setTab] = useState<'open' | 'settled'>('open');
@@ -53,7 +57,7 @@ export default function IousScreen() {
 
   return (
     <>
-      <Screen withFab header={<StackHeader title="Lend & Borrow" />} onRefresh={() => ious.refetch()}>
+      <Screen withFab header={<StackHeader title={tr('titleIous')} />} onRefresh={() => ious.refetch()}>
         <Animated.View entering={enterCard(0)} style={styles.summaryRow}>
           <Card tone="tinted" style={styles.summaryCard}>
             <Text variant="overline" tone="primaryStrong">
@@ -89,6 +93,8 @@ export default function IousScreen() {
             <Card>
               <SkeletonList count={3} />
             </Card>
+          ) : ious.isError && !ious.data ? (
+            <ErrorState message={errorMessage(ious.error)} onRetry={() => void ious.refetch()} />
           ) : visible.length === 0 ? (
             <EmptyState
               icon="users"
@@ -110,7 +116,7 @@ export default function IousScreen() {
                 const isOverdue = !iou.settled && !!iou.dueDate && iou.dueDate < today;
                 return (
                   <Animated.View key={iou.id} entering={enterCard(i + 1)}>
-                    <Card onPress={() => setActive(iou)}>
+                    <Card onPress={iou.settled ? () => setActive(iou) : undefined}>
                       <View style={styles.rowTop}>
                         <IconBadge
                           icon={isLent ? 'arrow-up-right' : 'arrow-down-left'}
@@ -185,7 +191,7 @@ export default function IousScreen() {
         visible={active !== null}
         onClose={() => setActive(null)}
         title={active ? `${active.direction === 'lent' ? 'Lent to' : 'Borrowed from'} ${active.personName}` : ''}>
-        {active ? <IouDetailSheet iou={active} onClose={() => setActive(null)} /> : null}
+        {active ? <IouDetailSheet key={active.id} iou={active} onClose={() => setActive(null)} /> : null}
       </BottomSheet>
     </>
   );
@@ -263,20 +269,30 @@ function IouDetailSheet({ iou, onClose }: { iou: Iou; onClose: () => void }) {
   const recordPayment = useRecordIouPayment();
   const remove = useDeleteIou();
   const payments = useIouPayments(iou.id);
+  const wallets = useWallets();
 
   const remaining = Math.max(0, iou.amount - iou.paidAmount);
   const [amountText, setAmountText] = useState(remaining > 0 ? toMoneyInput(remaining) : '');
   const [note, setNote] = useState('');
   const [logExpense, setLogExpense] = useState(iou.direction === 'borrowed');
+  const [walletId, setWalletId] = useState<string>('none');
   const [error, setError] = useState<string>();
 
+  const parsedInput = parseMoneyInput(amountText);
+
   const submit = () => {
-    const parsed = parseMoneyInput(amountText);
-    if (!parsed || parsed <= 0) return setError('Enter a payment amount');
-    if (parsed > remaining) return setError(`Remaining balance is ${formatMoney(remaining)}`);
+    if (!parsedInput || parsedInput <= 0) return setError('Enter a payment amount');
+    if (parsedInput > remaining) return setError(`Remaining balance is ${formatMoney(remaining)}`);
     setError(undefined);
     recordPayment.mutate(
-      { iouId: iou.id, amount: parsed, note, date: today, logExpense: iou.direction === 'borrowed' && logExpense },
+      {
+        iouId: iou.id,
+        amount: parsedInput,
+        note,
+        date: today,
+        logExpense: iou.direction === 'borrowed' && logExpense,
+        walletId: walletId === 'none' ? null : walletId,
+      },
       {
         onSuccess: ({ data, alerts }) => {
           haptics.success();
@@ -285,7 +301,7 @@ function IouDetailSheet({ iou, onClose }: { iou: Iou; onClose: () => void }) {
             haptics.warning();
             toast.warning(data.settled ? `Settled · ${budgetMsg}` : budgetMsg);
           } else {
-            toast.success(data.settled ? `Settled with ${iou.personName}` : `Recorded ${formatMoney(parsed)}`);
+            toast.success(data.settled ? `Settled with ${iou.personName}` : `Recorded ${formatMoney(parsedInput)}`);
           }
           onClose();
         },
@@ -322,18 +338,26 @@ function IouDetailSheet({ iou, onClose }: { iou: Iou; onClose: () => void }) {
           <AmountInput value={amountText} onChangeText={setAmountText} label="Payment amount" onSubmitEditing={submit} />
           <TextField label="Note (optional)" value={note} onChangeText={setNote} placeholder="e.g. bKash, cash" maxLength={150} />
           {iou.direction === 'borrowed' ? (
-            <View style={styles.switchRow}>
-              <View style={styles.flex}>
-                <Text variant="callout">Add repayment to expenses</Text>
-                <Text variant="caption" tone="textSecondary">
-                  Logs an expense under “Other” for today
-                </Text>
-              </View>
-              <Switch value={logExpense} onValueChange={setLogExpense} accessibilityLabel="Add repayment to expenses" />
-            </View>
+            <>
+              <SwitchRow
+                label="Add repayment to expenses"
+                description="Logs an expense under “Other” for today"
+                value={logExpense}
+                onValueChange={setLogExpense}
+              />
+              {logExpense && wallets.data && wallets.data.length > 0 ? (
+                <ChipGroup
+                  scroll
+                  accessibilityLabel="Paid from wallet"
+                  value={walletId}
+                  onChange={setWalletId}
+                  options={[{ value: 'none', label: 'No wallet' }, ...wallets.data.map((w) => ({ value: w.id, label: w.name }))]}
+                />
+              ) : null}
+            </>
           ) : null}
           <Button
-            label={parseMoneyInput(amountText) === remaining ? 'Settle full balance' : 'Record partial payment'}
+            label={parsedInput !== null && parsedInput >= remaining ? 'Settle full balance' : 'Record partial payment'}
             size="lg"
             fullWidth
             loading={recordPayment.isPending}
@@ -374,7 +398,7 @@ function IouDetailSheet({ iou, onClose }: { iou: Iou; onClose: () => void }) {
         </View>
       ) : null}
 
-      <Button label="Delete record" variant="ghost" icon="trash-2" fullWidth onPress={() => void destroy()} />
+      <Button label="Delete record" variant="dangerGhost" icon="trash-2" fullWidth onPress={() => void destroy()} />
     </View>
   );
 }

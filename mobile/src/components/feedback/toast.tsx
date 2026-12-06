@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Pressable, View } from 'react-native';
-import Animated, { FadeOutDown, SlideInDown } from 'react-native-reanimated';
+import Animated, { FadeOutUp, SlideInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { duration, easing, makeStyles, TAB_BAR_HEIGHT, useTheme } from '@/theme';
+import { duration, easing, makeStyles, useTheme } from '@/theme';
 import { Icon, type IconName } from '../ui/icon';
 import { Text } from '../ui/text';
 
@@ -44,9 +44,8 @@ const ICONS: Record<ToastTone, IconName> = {
 };
 
 /**
- * One toast at a time, floating above the tab bar. Toasts confirm actions
- * and offer Undo; they are announced to screen readers and never cover the
- * primary content for long.
+ * Top-anchored toast pill: stays completely clear of the floating TabBar,
+ * FABs, and the Android soft keyboard while remaining glanceable & tappable.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -75,7 +74,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       show,
       success: (message, action) => show({ message, tone: 'success', action }),
       info: (message) => show({ message, tone: 'neutral' }),
-      warning: (message) => show({ message, tone: 'warning', durationMs: 5000 }),
+      warning: (message) => show({ message, tone: 'warning', durationMs: 4800 }),
       error: (message) => show({ message, tone: 'danger', durationMs: 4500 }),
     }),
     [show],
@@ -95,36 +94,38 @@ function ToastHost({ toast, onDismiss }: { toast: ToastState | null; onDismiss: 
   const insets = useSafeAreaInsets();
   const tone = toast?.tone ?? 'neutral';
   const iconColor = {
-    neutral: t.colors.secondary,
-    success: t.colors.success,
-    warning: t.colors.warning,
-    danger: t.colors.danger,
+    neutral: t.colors.accentOnInverse,
+    success: t.scheme === 'light' ? '#8BD6AD' : t.colors.successText,
+    warning: t.scheme === 'light' ? '#F3C77C' : t.colors.warningText,
+    danger: t.colors.dangerOnInverse,
   }[tone];
 
   return (
-    // Keep the outer host mounted so Reanimated's `exiting` FadeOutDown actually plays.
-    <View pointerEvents="box-none" style={[styles.host, { bottom: insets.bottom + TAB_BAR_HEIGHT + 24 }]}>
+    <View pointerEvents="box-none" style={[styles.host, { top: insets.top + t.space.sm2 }]}>
       {toast ? (
         <Animated.View
           key={toast.id}
-          entering={SlideInDown.duration(duration.base).easing(easing.standard)}
-          exiting={FadeOutDown.duration(duration.fast)}
+          entering={SlideInUp.duration(duration.base).easing(easing.standard)}
+          exiting={FadeOutUp.duration(duration.fast)}
           style={styles.toast}
           accessibilityLiveRegion="polite">
-          <Icon name={ICONS[tone]} size={18} color={iconColor} />
-          <Text variant="callout" color={t.scheme === 'light' ? '#F2F6F4' : t.colors.text} style={styles.message} numberOfLines={2}>
-            {toast.message}
-          </Text>
+          <Pressable style={styles.bodyPress} onPress={onDismiss} accessibilityRole="button" accessibilityLabel={toast.message}>
+            <Icon name={ICONS[tone]} size={18} color={iconColor} />
+            <Text variant="callout" color={t.colors.onSurfaceInverse} style={styles.message} numberOfLines={2}>
+              {toast.message}
+            </Text>
+          </Pressable>
           {toast.action ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={toast.action.label}
               hitSlop={12}
+              style={({ pressed }) => [styles.actionBtn, pressed && styles.actionPressed]}
               onPress={() => {
                 toast.action?.onPress();
                 onDismiss();
               }}>
-              <Text variant="button" color={t.scheme === 'light' ? '#BFE0D4' : t.colors.primary}>
+              <Text variant="button" color={t.colors.accentOnInverse}>
                 {toast.action.label}
               </Text>
             </Pressable>
@@ -136,21 +137,22 @@ function ToastHost({ toast, onDismiss }: { toast: ToastState | null; onDismiss: 
 }
 
 const useStyles = makeStyles((t) => ({
-  host: { position: 'absolute', left: t.gutter, right: t.gutter, alignItems: 'center' },
+  host: { position: 'absolute', left: t.gutter, right: t.gutter, alignItems: 'center', zIndex: 1000 },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: t.space.md,
     width: '100%',
     maxWidth: 520,
-    minHeight: 52,
+    minHeight: 50,
     paddingHorizontal: t.space.lg,
     paddingVertical: t.space.md,
     borderRadius: t.radius.md,
-    // Inverted surface so the toast reads clearly over any content.
-    backgroundColor: t.scheme === 'light' ? '#24352F' : t.colors.surfaceRaised,
+    backgroundColor: t.colors.surfaceInverse,
     ...t.elevation.floating,
-    ...(t.scheme === 'dark' ? t.elevation.hairline : {}),
   },
+  bodyPress: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.md },
   message: { flex: 1 },
+  actionBtn: { paddingVertical: t.space.xs, paddingHorizontal: t.space.xs2, borderRadius: t.radius.xs },
+  actionPressed: { opacity: 0.7 },
 }));

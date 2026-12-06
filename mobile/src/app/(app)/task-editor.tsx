@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { useConfirm } from '@/components/feedback/dialog';
 import { SkeletonList } from '@/components/feedback/skeleton';
-import { ErrorState } from '@/components/feedback/states';
+import { EmptyState, ErrorState } from '@/components/feedback/states';
 import { useToast } from '@/components/feedback/toast';
 import { Button } from '@/components/ui/button';
 import { ChipGroup } from '@/components/ui/chip';
@@ -32,7 +32,20 @@ export default function TaskEditorScreen() {
   if (params.id && !existing.data) {
     return (
       <EditorScaffold title="Task" footer={null}>
-        {existing.isError ? <ErrorState message={errorMessage(existing.error)} onRetry={() => void existing.refetch()} /> : <SkeletonList count={4} />}
+        {existing.isPending ? (
+          <SkeletonList count={4} />
+        ) : existing.isError ? (
+          <ErrorState message={errorMessage(existing.error)} onRetry={() => void existing.refetch()} />
+        ) : (
+          <EmptyState
+            icon="check-circle"
+            title="Task not found"
+            message="This task may have been deleted."
+            actionLabel="Go back"
+            actionIcon="arrow-left"
+            onAction={() => goBack()}
+          />
+        )}
       </EditorScaffold>
     );
   }

@@ -13,8 +13,8 @@ interface HabitHeatmapProps {
 }
 
 /**
- * Calm consistency grid showing the last 28 days (4 rows of 7) with optional
- * tap-to-toggle for catching up yesterday or earlier in the week.
+ * True 4-row × 7-column consistency matrix (28 days) so weeks align cleanly
+ * across every screen width from 320dp phones to tablets.
  */
 export const HabitHeatmap = memo(function HabitHeatmap({
   today,
@@ -26,43 +26,56 @@ export const HabitHeatmap = memo(function HabitHeatmap({
   const t = useTheme();
   const styles = useStyles();
   const doneSet = useMemo(() => new Set(completedDates), [completedDates]);
-  const cells = useMemo(
-    () => Array.from({ length: days }, (_, i) => addDays(today, -(days - 1 - i))),
-    [today, days],
-  );
+  const rows = useMemo(() => {
+    const all = Array.from({ length: days }, (_, i) => addDays(today, -(days - 1 - i)));
+    const chunks: string[][] = [];
+    for (let i = 0; i < all.length; i += 7) chunks.push(all.slice(i, i + 7));
+    return chunks;
+  }, [today, days]);
+  const doneInWindow = useMemo(() => rows.flat().filter((d) => doneSet.has(d)).length, [rows, doneSet]);
 
   return (
-    <View style={styles.grid} accessibilityLabel={`${completedDates.length} check-ins in the last ${days} days`}>
-      {cells.map((date) => {
-        const done = doneSet.has(date);
-        const isToday = date === today;
-        const box = (
-          <View
-            style={[
-              styles.cell,
-              { backgroundColor: done ? color : t.colors.track },
-              isToday && { borderWidth: 1.5, borderColor: t.colors.text },
-            ]}
-          />
-        );
-        if (!onToggleDate) return <View key={date}>{box}</View>;
-        return (
-          <Pressable
-            key={date}
-            onPress={() => onToggleDate(date)}
-            hitSlop={4}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: done }}
-            accessibilityLabel={`${formatDayMonth(date, today)}, ${done ? 'completed' : 'not completed'}`}>
-            {box}
-          </Pressable>
-        );
-      })}
+    <View style={styles.matrix} accessibilityLabel={`${doneInWindow} of ${days} days completed`}>
+      {rows.map((week, wi) => (
+        <View key={wi} style={styles.matrixRow}>
+          {week.map((date) => {
+            const done = doneSet.has(date);
+            const isToday = date === today;
+            const inner = (
+              <View
+                style={[
+                  styles.cell,
+                  { backgroundColor: done ? color : t.colors.track },
+                  isToday && { borderWidth: 1.5, borderColor: t.colors.text },
+                ]}
+              />
+            );
+            if (!onToggleDate) {
+              return (
+                <View key={date} style={styles.cellSlot}>
+                  {inner}
+                </View>
+              );
+            }
+            return (
+              <Pressable
+                key={date}
+                onPress={() => onToggleDate(date)}
+                style={({ pressed }) => [styles.cellSlot, pressed && { opacity: 0.7 }]}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: done }}
+                accessibilityLabel={`${formatDayMonth(date, today)}, ${done ? 'completed' : 'not completed'}`}>
+                {inner}
+              </Pressable>
+            );
+          })}
+        </View>
+      ))}
     </View>
   );
 });
 
-/** Compact 7-day strip with weekday letters for quick weekly glance. */
+/** Interactive 7-day check-in strip with generous 44–48dp targets. */
 export const HabitWeekStrip = memo(function HabitWeekStrip({
   today,
   completedDates,
@@ -89,11 +102,11 @@ export const HabitWeekStrip = memo(function HabitWeekStrip({
           <Pressable
             key={date}
             onPress={() => onToggleDate?.(date)}
-            style={styles.weekCol}
+            style={({ pressed }) => [styles.weekCol, pressed && styles.weekColPressed]}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: done }}
             accessibilityLabel={`${formatDayMonth(date, today)}, ${done ? 'done' : 'not done'}`}>
-            <Text variant="label" tone={isToday ? 'primary' : 'textTertiary'}>
+            <Text variant="label" tone={isToday ? 'primaryStrong' : 'textTertiary'}>
               {letter}
             </Text>
             <View
@@ -111,9 +124,20 @@ export const HabitWeekStrip = memo(function HabitWeekStrip({
 });
 
 const useStyles = makeStyles((t) => ({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  cell: { width: 16, height: 16, borderRadius: 4 },
+  matrix: { gap: t.space.xs2 },
+  matrixRow: { flexDirection: 'row', gap: t.space.xs2 },
+  cellSlot: { flex: 1, minHeight: 28, alignItems: 'center', justifyContent: 'center' },
+  cell: { width: '100%', height: 22, maxWidth: 36, borderRadius: t.radius.xs },
   weekRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: t.space.md },
-  weekCol: { alignItems: 'center', gap: 5, minWidth: 32, paddingVertical: 2 },
-  weekDot: { width: 20, height: 20, borderRadius: 10 },
+  weekCol: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: t.space.xs2,
+    minHeight: 48,
+    paddingVertical: t.space.xs,
+    borderRadius: t.radius.sm,
+  },
+  weekColPressed: { backgroundColor: t.colors.surfaceMuted },
+  weekDot: { width: 22, height: 22, borderRadius: 11 },
 }));

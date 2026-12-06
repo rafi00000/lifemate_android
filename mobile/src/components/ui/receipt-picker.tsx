@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Image, Modal, Pressable, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useToast } from '@/components/feedback/toast';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { IconButton } from '@/components/ui/icon-button';
+import { PressableScale } from '@/components/ui/pressable-scale';
 import { Text } from '@/components/ui/text';
 import { errorMessage } from '@/services/api/errors';
 import { pickReceiptPhoto } from '@/services/receipts/storage';
@@ -21,18 +22,18 @@ export function ReceiptPicker({ uri, onChange }: ReceiptPickerProps) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'camera' | 'library' | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const choose = async (source: 'camera' | 'library') => {
-    setBusy(true);
+    setBusy(source);
     try {
       const saved = await pickReceiptPhoto(source);
       if (saved) onChange(saved);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -40,7 +41,7 @@ export function ReceiptPicker({ uri, onChange }: ReceiptPickerProps) {
     return (
       <>
         <View style={styles.attached}>
-          <Pressable
+          <PressableScale
             onPress={() => setPreviewOpen(true)}
             style={styles.thumbWrap}
             accessibilityRole="button"
@@ -52,11 +53,17 @@ export function ReceiptPicker({ uri, onChange }: ReceiptPickerProps) {
                 Tap to view full size
               </Text>
             </View>
-          </Pressable>
+          </PressableScale>
           <IconButton icon="trash-2" label="Remove receipt photo" tone="dangerText" onPress={() => onChange(null)} />
         </View>
 
-        <Modal visible={previewOpen} transparent animationType="fade" onRequestClose={() => setPreviewOpen(false)}>
+        <Modal
+          visible={previewOpen}
+          transparent
+          statusBarTranslucent
+          navigationBarTranslucent
+          animationType="fade"
+          onRequestClose={() => setPreviewOpen(false)}>
           <View style={[styles.modal, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }]}>
             <View style={styles.modalHeader}>
               <Text variant="headline" color="#FFFFFF">
@@ -67,7 +74,7 @@ export function ReceiptPicker({ uri, onChange }: ReceiptPickerProps) {
                 hitSlop={12}
                 accessibilityRole="button"
                 accessibilityLabel="Close preview"
-                style={styles.closeBtn}>
+                style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}>
                 <Icon name="x" size={24} color="#FFFFFF" />
               </Pressable>
             </View>
@@ -84,7 +91,8 @@ export function ReceiptPicker({ uri, onChange }: ReceiptPickerProps) {
         label="Camera"
         icon="camera"
         variant="secondary"
-        disabled={busy}
+        loading={busy === 'camera'}
+        disabled={busy !== null}
         onPress={() => void choose('camera')}
         style={styles.btn}
       />
@@ -92,11 +100,12 @@ export function ReceiptPicker({ uri, onChange }: ReceiptPickerProps) {
         label="Gallery"
         icon="image"
         variant="secondary"
-        disabled={busy}
+        loading={busy === 'library'}
+        disabled={busy !== null}
         onPress={() => void choose('library')}
         style={styles.btn}
       />
-      {busy ? <Icon name="loader" size={16} color={t.colors.primary} /> : null}
+      {busy ? <ActivityIndicator size="small" color={t.colors.primary} /> : null}
     </View>
   );
 }
@@ -113,8 +122,8 @@ const useStyles = makeStyles((t) => ({
     backgroundColor: t.colors.surfaceMuted,
   },
   thumbWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: t.space.md },
-  thumb: { width: 52, height: 52, borderRadius: t.radius.sm, backgroundColor: t.colors.track },
-  thumbMeta: { flex: 1, gap: 2 },
+  thumb: { width: 52, height: 52, borderRadius: t.radius.xs, backgroundColor: t.colors.track },
+  thumbMeta: { flex: 1, gap: t.space.xxs },
   modal: {
     flex: 1,
     backgroundColor: 'rgba(10, 14, 12, 0.94)',

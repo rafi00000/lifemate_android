@@ -4,13 +4,16 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LogoMark } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
-import { IconBadge } from '@/components/ui/misc';
 import { type IconName } from '@/components/ui/icon';
+import { IconBadge } from '@/components/ui/misc';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { FormError } from '@/features/forms/form-error';
+import { useI18n } from '@/i18n';
 import { errorMessage } from '@/services/api/errors';
 import { useProfile } from '@/store/auth';
+import { usePreferences, type AppLanguage } from '@/store/preferences';
 import { enterCard, makeStyles } from '@/theme';
 import { validateName } from '@/utils/validation';
 
@@ -24,17 +27,21 @@ export default function WelcomeScreen() {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const completeOnboarding = useProfile((s) => s.completeOnboarding);
+  const language = usePreferences((s) => s.language);
+  const setLanguage = usePreferences((s) => s.setLanguage);
+  const { tr } = useI18n();
   const [name, setName] = useState('');
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState<'fresh' | 'sample' | null>(null);
 
   const start = async (sampleData: boolean) => {
-    const problem = validateName(name);
+    const effectiveName = name.trim() || (sampleData ? (language === 'bn' ? 'বন্ধু' : 'Friend') : '');
+    const problem = validateName(effectiveName);
     if (problem) return setError(problem);
     setError(undefined);
     setSubmitting(sampleData ? 'sample' : 'fresh');
     try {
-      await completeOnboarding(name.trim(), { sampleData });
+      await completeOnboarding(effectiveName, { sampleData });
     } catch (err) {
       setError(errorMessage(err));
       setSubmitting(null);
@@ -42,12 +49,26 @@ export default function WelcomeScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.scroll} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={styles.scroll} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.root, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}
+        contentContainerStyle={[styles.root, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}>
+        <View style={styles.langBar}>
+          <View style={styles.langSwitch}>
+            <SegmentedControl<AppLanguage>
+              value={language}
+              onChange={setLanguage}
+              accessibilityLabel="Language"
+              options={[
+                { value: 'en', label: 'English' },
+                { value: 'bn', label: 'বাংলা' },
+              ]}
+            />
+          </View>
+        </View>
         <View style={styles.hero}>
           <Animated.View entering={enterCard(0)} style={styles.art} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <View style={[styles.ring, styles.ringOuter]} />
@@ -57,13 +78,13 @@ export default function WelcomeScreen() {
           </Animated.View>
           <Animated.View entering={enterCard(1)}>
             <Text variant="overline" tone="primary" align="center">
-              LifeMate · Local-First
+              {tr('welcomeEyebrow')}
             </Text>
             <Text variant="display" align="center" style={styles.headline} accessibilityRole="header">
-              Your day, gently organised.
+              {tr('welcomeHeadline')}
             </Text>
             <Text variant="body" tone="textSecondary" align="center" style={styles.lede}>
-              Tasks, money, bills and groceries—stored privately on your device.
+              {tr('welcomeLede')}
             </Text>
           </Animated.View>
         </View>
@@ -85,13 +106,13 @@ export default function WelcomeScreen() {
         <Animated.View entering={enterCard(5)} style={styles.actions}>
           <FormError message={error} />
           <TextField
-            label="What should LifeMate call you?"
+            label={tr('welcomeNameLabel')}
             value={name}
             onChangeText={(v) => {
               setName(v);
               if (error) setError(undefined);
             }}
-            placeholder="Your first name"
+            placeholder={tr('welcomeNamePlaceholder')}
             autoCapitalize="words"
             returnKeyType="done"
             maxLength={60}
@@ -99,7 +120,7 @@ export default function WelcomeScreen() {
             testID="welcome-name"
           />
           <Button
-            label="Get started"
+            label={tr('welcomeStart')}
             size="lg"
             fullWidth
             loading={submitting === 'fresh'}
@@ -108,7 +129,7 @@ export default function WelcomeScreen() {
             testID="welcome-start"
           />
           <Button
-            label="Start with sample data"
+            label={tr('welcomeSample')}
             variant="ghost"
             fullWidth
             loading={submitting === 'sample'}
@@ -124,9 +145,11 @@ export default function WelcomeScreen() {
 
 const useStyles = makeStyles((t) => ({
   scroll: { flex: 1, backgroundColor: t.colors.background },
-  root: { flexGrow: 1, paddingHorizontal: t.space.xxl, justifyContent: 'space-between', gap: t.space.xxl },
+  root: { flexGrow: 1, paddingHorizontal: t.space.xxl, justifyContent: 'space-between', gap: t.space.xl },
+  langBar: { alignItems: 'flex-end', width: '100%' },
+  langSwitch: { width: 176 },
   hero: { alignItems: 'center', gap: t.space.lg },
-  art: { width: 180, height: 150, alignItems: 'center', justifyContent: 'center' },
+  art: { width: 180, height: 176, alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute', borderRadius: 999, borderWidth: 1, borderColor: t.colors.border },
   ringOuter: { width: 170, height: 170, backgroundColor: t.colors.surfaceMuted, opacity: 0.6 },
   ringInner: { width: 120, height: 120, backgroundColor: t.colors.primarySoft },

@@ -1,5 +1,5 @@
-import { forwardRef, useState } from 'react';
-import { Platform, TextInput, View } from 'react-native';
+import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import { Platform, Pressable, TextInput, View } from 'react-native';
 import { makeStyles, MAX_FONT_SCALE, useTheme } from '@/theme';
 import { CURRENCY_SYMBOL } from '@/utils/money';
 import { Text } from './text';
@@ -13,10 +13,18 @@ interface AmountInputProps {
   onSubmitEditing?: () => void;
 }
 
+function sanitizeAmount(raw: string): string {
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  const dot = cleaned.indexOf('.');
+  if (dot === -1) return cleaned;
+  const whole = cleaned.slice(0, dot);
+  const frac = cleaned.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+  return `${whole}.${frac}`;
+}
+
 /**
- * Large, centred taka amount: the most important field gets the most space.
- * The input is sized to its content (measured with an invisible twin), so
- * "৳" and the number stay centred together on every platform.
+ * Large, centred taka amount with single-decimal sanitization and full-row
+ * tap-to-focus so tapping `৳` or nearby space immediately focuses the input.
  */
 export const AmountInput = forwardRef<TextInput, AmountInputProps>(function AmountInput(
   { value, onChangeText, error, autoFocus, label = 'Amount', onSubmitEditing },
@@ -24,18 +32,21 @@ export const AmountInput = forwardRef<TextInput, AmountInputProps>(function Amou
 ) {
   const t = useTheme();
   const styles = useStyles();
+  const innerRef = useRef<TextInput>(null);
   const [width, setWidth] = useState(40);
 
+  useImperativeHandle(ref, () => innerRef.current as TextInput);
+
   return (
-    <View style={styles.wrap}>
+    <Pressable style={styles.wrap} onPress={() => innerRef.current?.focus()} accessible={false}>
       <View style={styles.row}>
         <Text variant="amountL" tone={value ? 'text' : 'textTertiary'} style={styles.symbol}>
           {CURRENCY_SYMBOL}
         </Text>
         <TextInput
-          ref={ref}
+          ref={innerRef}
           value={value}
-          onChangeText={(text) => onChangeText(text.replace(/[^0-9.,]/g, ''))}
+          onChangeText={(text) => onChangeText(sanitizeAmount(text))}
           placeholder="0"
           placeholderTextColor={t.colors.textTertiary}
           keyboardType="decimal-pad"
@@ -46,13 +57,12 @@ export const AmountInput = forwardRef<TextInput, AmountInputProps>(function Amou
           maxFontSizeMultiplier={MAX_FONT_SCALE}
           selectionColor={t.colors.primary}
           cursorColor={t.colors.primary}
-          accessibilityLabel={`${label} in taka`}
+          accessibilityLabel={`${label} (${CURRENCY_SYMBOL})`}
           accessibilityHint={error}
-          style={[styles.input, { width: width + 6, color: t.colors.text }]}
+          style={[styles.input, { width: Math.min(260, width + 8), color: t.colors.text }]}
         />
-        {/* Invisible twin that measures the rendered width of the value. */}
         <Text
-          variant="amountXL"
+          variant="amountHero"
           style={[styles.input, styles.measure]}
           onLayout={(e) => setWidth(Math.ceil(e.nativeEvent.layout.width))}
           accessibilityElementsHidden
@@ -65,7 +75,7 @@ export const AmountInput = forwardRef<TextInput, AmountInputProps>(function Amou
           {error}
         </Text>
       ) : null}
-    </View>
+    </Pressable>
   );
 });
 
@@ -74,12 +84,10 @@ const useStyles = makeStyles((t) => ({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', maxWidth: '100%' },
   symbol: { marginRight: t.space.xs, fontSize: 28, lineHeight: 36 },
   input: {
-    ...t.typography.amountXL,
-    fontSize: 40,
-    lineHeight: 48,
+    ...t.typography.amountHero,
     paddingVertical: 0,
     paddingHorizontal: 0,
-    maxWidth: 280,
+    maxWidth: 260,
     ...(Platform.OS === 'web' ? { outlineWidth: 0 } : null),
   },
   measure: { position: 'absolute', opacity: 0, left: 0, top: 0 },

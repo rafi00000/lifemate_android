@@ -1,21 +1,10 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, Keyframe } from 'react-native-reanimated';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { duration, easing, makeStyles, useTheme } from '@/theme';
 import { Button } from '../ui/button';
 import { Text } from '../ui/text';
-
-/**
- * Dialogs settle in with a short fade and a barely-there scale. Web uses a
- * plain fade (custom keyframes break layout in Reanimated's web layer).
- */
-const dialogEnter =
-  Platform.OS === 'web'
-    ? FadeIn.duration(duration.base)
-    : new Keyframe({
-        0: { opacity: 0, transform: [{ scale: 0.95 }] },
-        100: { opacity: 1, transform: [{ scale: 1 }], easing: easing.standard },
-      }).duration(duration.base);
 
 interface ConfirmOptions {
   title: string;
@@ -37,17 +26,36 @@ export function useConfirm(): Confirm {
 }
 
 /**
- * Confirmation dialogs for irreversible actions only (delete, sign out).
- * Routine, undoable actions use an Undo toast instead of interrupting.
+ * Confirmation dialogs for irreversible actions only (delete, reset).
+ * Smoothly animates both entrance and exit before unmounting the native Modal.
  */
 export function DialogProvider({ children }: { children: ReactNode }) {
   const t = useTheme();
   const styles = useStyles();
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [retained, setRetained] = useState<ConfirmOptions | null>(null);
   const resolver = useRef<((v: boolean) => void) | null>(null);
+  const progress = useSharedValue(0);
+
+  const visible = !!options;
+  if (visible && !mounted) setMounted(true);
+  if (visible && options !== retained) setRetained(options);
+
+  useEffect(() => {
+    if (!mounted) return;
+    if (visible) {
+      progress.set(withTiming(1, { duration: duration.base, easing: easing.standard }));
+    } else {
+      progress.set(
+        withTiming(0, { duration: duration.fast, easing: easing.exit }, (done) => {
+          if (done) scheduleOnRN(setMounted, false);
+        }),
+      );
+    }
+  }, [visible, mounted, progress]);
 
   const confirm = useCallback<Confirm>((opts) => {
-    // Never leak a previous unresolved dialog Promise if called concurrently.
     if (resolver.current) {
       resolver.current(false);
       resolver.current = null;
@@ -64,40 +72,58 @@ export function DialogProvider({ children }: { children: ReactNode }) {
     setOptions(null);
   };
 
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const cardStyle = useAnimatedStyle(() => {
+    const p = progress.get();
+    return { opacity: p, transform: [{ scale: 0.95 + 0.05 * p }] };
+  });
+
+  const display = options ?? retained;
+
   return (
     <DialogContext.Provider value={confirm}>
       {children}
-      <Modal visible={!!options} transparent statusBarTranslucent animationType="none" onRequestClose={() => close(false)}>
-        {options ? (
+      {mounted && display ? (
+        <Modal
+          visible
+          transparent
+          statusBarTranslucent
+          navigationBarTranslucent
+          animationType="none"
+          onRequestClose={() => close(false)}>
           <View style={styles.center}>
-            <Animated.View entering={FadeIn.duration(duration.fast)} exiting={FadeOut.duration(duration.fast)} style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.overlay }]}>
-              <Pressable style={StyleSheet.absoluteFill} onPress={() => close(false)} accessibilityLabel="Cancel" />
+            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: t.colors.overlay }, backdropStyle]}>
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => close(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+              />
             </Animated.View>
             <Animated.View
-              entering={dialogEnter}
-              style={styles.dialog}
+              style={[styles.dialog, cardStyle]}
               accessibilityViewIsModal
               accessibilityRole="alert">
               <Text variant="headline" accessibilityRole="header">
-                {options.title}
+                {display.title}
               </Text>
-              {options.message ? (
+              {display.message ? (
                 <Text variant="body" tone="textSecondary" style={styles.message}>
-                  {options.message}
+                  {display.message}
                 </Text>
               ) : null}
               <View style={styles.actions}>
-                <Button label={options.cancelLabel ?? 'Cancel'} variant="ghost" onPress={() => close(false)} />
+                <Button label={display.cancelLabel ?? 'Cancel'} variant="ghost" onPress={() => close(false)} />
                 <Button
-                  label={options.confirmLabel ?? 'Confirm'}
-                  variant={options.destructive ? 'danger' : 'primary'}
+                  label={display.confirmLabel ?? 'Confirm'}
+                  variant={display.destructive ? 'danger' : 'primary'}
                   onPress={() => close(true)}
                 />
               </View>
             </Animated.View>
           </View>
-        ) : null}
-      </Modal>
+        </Modal>
+      ) : null}
     </DialogContext.Provider>
   );
 }
@@ -107,11 +133,12 @@ const useStyles = makeStyles((t) => ({
   dialog: {
     width: '100%',
     maxWidth: 400,
-    backgroundColor: t.colors.surface,
+    backgroundColor: t.colors.surfaceRaised,
     borderRadius: t.radius.xl,
     padding: t.space.xxl,
     ...t.elevation.floating,
+    ...(t.scheme === 'dark' ? t.elevation.hairline : {}),
   },
   message: { marginTop: t.space.sm },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: t.space.sm, marginTop: t.space.xxl },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: t.space.sm, marginTop: t.space.xxl },
 }));
