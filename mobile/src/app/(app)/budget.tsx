@@ -10,13 +10,13 @@ import { IconBadge } from '@/components/ui/misc';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
-import { CATEGORY_META } from '@/constants/categories';
+import { useAllCategories } from '@/features/categories/api';
 import { EditorScaffold } from '@/features/forms/editor-scaffold';
 import { FormSection } from '@/features/forms/form-section';
 import { useBudget, useSaveBudget } from '@/features/money/api';
 import { errorMessage } from '@/services/api/errors';
 import { makeStyles } from '@/theme';
-import { EXPENSE_CATEGORIES, type BudgetPlan, type ExpenseCategory } from '@/types/api';
+import type { BudgetPlan, ExpenseCategory } from '@/types/api';
 import { formatMonth, monthKey, todayString } from '@/utils/date';
 import { CURRENCY_SYMBOL, formatMoney, parseMoneyInput, toMoneyInput } from '@/utils/money';
 import { goBack } from '@/utils/navigation';
@@ -40,6 +40,7 @@ function BudgetForm({ month, plan }: { month: string; plan: BudgetPlan }) {
   const styles = useStyles();
   const toast = useToast();
   const save = useSaveBudget(month);
+  const { options: allCategories } = useAllCategories();
 
   const [overall, setOverall] = useState(plan.overall ? toMoneyInput(plan.overall) : '');
   const [limits, setLimits] = useState<Limits>(() => Object.fromEntries(plan.categories.map((c) => [c.category, toMoneyInput(c.limit)])));
@@ -116,17 +117,17 @@ function BudgetForm({ month, plan }: { month: string; plan: BudgetPlan }) {
                 : 'Optional. Turn on the categories you want to keep an eye on.'
             }>
             <Card padded={false}>
-              {EXPENSE_CATEGORIES.map((c, i) => {
-                const meta = CATEGORY_META[c];
+              {allCategories.map((opt, i) => {
+                const c = opt.value;
                 const on = limits[c] !== undefined;
                 return (
                   <View key={c} style={[styles.catRow, i > 0 && styles.catBorder]}>
                     <View style={styles.catTop}>
-                      <IconBadge icon={meta.icon} color={meta.color} size={34} />
+                      <IconBadge icon={opt.icon} color={opt.accent} size={34} />
                       <Text variant="bodyMedium" style={styles.flex}>
-                        {meta.label}
+                        {opt.label}
                       </Text>
-                      <Switch value={on} onValueChange={(v) => toggleCategory(c, v)} accessibilityLabel={`Limit for ${meta.label}`} />
+                      <Switch value={on} onValueChange={(v) => toggleCategory(c, v)} accessibilityLabel={`Limit for ${opt.label}`} />
                     </View>
                     {on ? (
                       <TextField
@@ -136,7 +137,7 @@ function BudgetForm({ month, plan }: { month: string; plan: BudgetPlan }) {
                         keyboardType="decimal-pad"
                         error={errors[c]}
                         trailing={<Text variant="bodyMedium" tone="textTertiary" style={styles.unit}>{CURRENCY_SYMBOL}</Text>}
-                        accessibilityLabel={`${meta.label} limit in taka`}
+                        accessibilityLabel={`${opt.label} limit in taka`}
                       />
                     ) : null}
                   </View>

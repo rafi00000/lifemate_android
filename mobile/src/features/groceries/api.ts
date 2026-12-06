@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as groceriesRepo from '@/db/repositories/groceries';
 import { qk } from '@/services/query-client';
-import type { GroceryItem } from '@/types/api';
+import type { ExpenseCategory, GroceryItem } from '@/types/api';
+import { monthKey } from '@/utils/date';
+import { invalidateMoney } from '../money/api';
 
 export function useGroceryLists() {
   return useQuery({
@@ -109,5 +111,15 @@ export function useRestoreGroceryItems(listId: string) {
   return useMutation({
     mutationFn: (items: GroceryItem[]) => groceriesRepo.restoreGroceryItems(listId, items),
     onSuccess: () => invalidateLists(qc, listId),
+  });
+}
+
+export function useCheckoutCart(listId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { amount: number; category: ExpenseCategory; date: string; note: string; clearCart: boolean }) =>
+      groceriesRepo.checkoutCartToExpense(listId, input),
+    onSuccess: (_res, vars) =>
+      Promise.all([invalidateLists(qc, listId), invalidateMoney(qc, monthKey(vars.date))]),
   });
 }

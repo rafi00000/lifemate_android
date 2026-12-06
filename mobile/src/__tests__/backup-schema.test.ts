@@ -142,4 +142,32 @@ describe('backup schema & integrity', () => {
     expect(result.backup.data.bills[0]!.lastPayment!.expenseId).toBeNull();
     expect(result.warnings.length).toBe(2);
   });
+
+  it('accepts legacy v1 backups without v2 tables for backward compatibility', () => {
+    const data = sampleData();
+    const v1File = {
+      app: 'lifemate',
+      schemaVersion: 1,
+      exportedAt: '2026-04-12T10:00:00.000Z',
+      source: 'mongodb-export',
+      manifest: {
+        counts: {
+          tasks: 1,
+          expenses: 1,
+          budgets: 1,
+          bills: 1,
+          groceryLists: 1,
+          groceryItems: 1,
+          notes: 1,
+        },
+        totalExpenseMinor: 185000,
+        checksum: sha256Hex(JSON.stringify(data)),
+      },
+      data,
+    };
+    const parsed = parseBackupJson(JSON.stringify(v1File));
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.backup.schemaVersion).toBe(1);
+    expect(parsed.backup.data.habits).toBeUndefined();
+  });
 });

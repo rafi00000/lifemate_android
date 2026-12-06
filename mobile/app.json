@@ -2,7 +2,7 @@
   "expo": {
     "name": "LifeMate",
     "slug": "lifemate",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "lifemate",
@@ -10,7 +10,7 @@
     "backgroundColor": "#F6F8F5",
     "android": {
       "package": "com.bubt.lifemate",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#4F7A6F",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -50,7 +50,14 @@
         }
       ],
       "expo-sqlite",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "LifeMate saves receipt photos privately on your device.",
+          "cameraPermission": "LifeMate uses the camera to snap expense receipts."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

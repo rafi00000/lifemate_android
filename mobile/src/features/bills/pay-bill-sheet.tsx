@@ -9,7 +9,7 @@ import { Calendar } from '@/components/ui/date-picker';
 import { IconBadge } from '@/components/ui/misc';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
-import { CATEGORY_META } from '@/constants/categories';
+import { useAllCategories } from '@/features/categories/api';
 import { FormError } from '@/features/forms/form-error';
 import { alertToast } from '@/features/money/budget-copy';
 import { useRetained } from '@/hooks/use-retained';
@@ -49,8 +49,9 @@ function PayBillPanel({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   const [paidOn, setPaidOn] = useState(today);
   const [pickDate, setPickDate] = useState(false);
   const [logExpense, setLogExpense] = useState(true);
+  const { getMeta } = useAllCategories();
   const [error, setError] = useState<string>();
-  const meta = CATEGORY_META[bill.category];
+  const meta = getMeta(bill.category);
 
   const parsedAmount = parseMoneyInput(amountText);
   const yesterday = addDays(today, -1);

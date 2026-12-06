@@ -1,8 +1,6 @@
 import { getDb } from '../client';
 import { LocalDbError } from '../types';
-import { EXPENSE_CATEGORIES, type BudgetPlan, type ExpenseCategory } from '@/types/api';
-
-const VALID_CATEGORIES = new Set<string>(EXPENSE_CATEGORIES);
+import type { BudgetPlan, ExpenseCategory } from '@/types/api';
 
 export async function getBudgetPlan(month: string): Promise<BudgetPlan> {
   const db = await getDb();
@@ -36,7 +34,8 @@ export async function saveBudgetPlan(
   }
   const seen = new Set<string>();
   for (const c of input.categories) {
-    if (!VALID_CATEGORIES.has(c.category)) throw new LocalDbError('VALIDATION', `Invalid category "${c.category}".`);
+    const cat = c.category.trim();
+    if (!cat || cat.length > 40) throw new LocalDbError('VALIDATION', `Invalid category "${c.category}".`);
     if (seen.has(c.category)) throw new LocalDbError('VALIDATION', `Duplicate budget category "${c.category}".`);
     if (!Number.isInteger(c.limit) || c.limit <= 0) throw new LocalDbError('VALIDATION', 'Category limit must be positive.');
     seen.add(c.category);

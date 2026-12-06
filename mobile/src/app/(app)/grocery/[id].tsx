@@ -26,6 +26,7 @@ import {
   useToggleItem,
   useUpdateItem,
 } from '@/features/groceries/api';
+import { CheckoutCartSheet } from '@/features/groceries/checkout-sheet';
 import { ItemRow } from '@/features/groceries/item-row';
 import { ItemSheet } from '@/features/groceries/item-sheet';
 import { parseQuickItem } from '@/features/groceries/parse-item';
@@ -56,6 +57,7 @@ export default function GroceryListScreen() {
   const [editing, setEditing] = useState<GroceryItem | null>(null);
   const [menu, setMenu] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const inputRef = useRef<TextInput>(null);
 
@@ -211,12 +213,30 @@ export default function GroceryListScreen() {
                   <Text variant="overline" tone="textSecondary">
                     In the cart · {bought.length}
                   </Text>
-                  <Pressable onPress={() => void clearCart()} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear bought items">
-                    <Text variant="label" tone="primary">
-                      Clear
+                  <View style={styles.cartActions}>
+                    <Pressable onPress={() => setCheckoutOpen(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Checkout cart and log expense">
+                      <Text variant="label" tone="primary">
+                        Log expense
+                      </Text>
+                    </Pressable>
+                    <Text variant="label" tone="textTertiary">
+                      ·
                     </Text>
-                  </Pressable>
+                    <Pressable onPress={() => void clearCart()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear bought items">
+                      <Text variant="label" tone="textSecondary">
+                        Clear
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
+                <Button
+                  label={`Checkout cart (${bought.length}) → Log expense`}
+                  variant="secondary"
+                  icon="credit-card"
+                  fullWidth
+                  onPress={() => setCheckoutOpen(true)}
+                  style={styles.checkoutBtn}
+                />
                 <Card padded={false} tone="muted">
                   <View style={styles.inner}>
                     {bought.map((item, i) => (
@@ -264,6 +284,7 @@ export default function GroceryListScreen() {
         }}
       />
       {data ? <ShareSheet list={data} visible={sharing} onClose={() => setSharing(false)} /> : null}
+      {data ? <CheckoutCartSheet list={data} boughtCount={bought.length} visible={checkoutOpen} onClose={() => setCheckoutOpen(false)} /> : null}
       <BottomSheet visible={menu} onClose={() => setMenu(false)} title="List options">
         {data ? (
           <ListOptionsForm
@@ -314,6 +335,8 @@ const useStyles = makeStyles((t) => ({
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, marginBottom: t.space.lg },
   inner: { paddingHorizontal: t.space.lg },
   cartHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: t.space.xxl, marginBottom: t.space.sm, paddingHorizontal: t.space.xs },
+  cartActions: { flexDirection: 'row', alignItems: 'center', gap: t.space.sm },
+  checkoutBtn: { marginBottom: t.space.md },
   addBar: {
     flexDirection: 'row',
     alignItems: 'center',

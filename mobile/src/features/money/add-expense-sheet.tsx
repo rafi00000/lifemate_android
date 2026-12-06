@@ -6,9 +6,10 @@ import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { ChipGroup } from '@/components/ui/chip';
 import { Calendar } from '@/components/ui/date-picker';
+import { ReceiptPicker } from '@/components/ui/receipt-picker';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
-import { categoryOptions } from '@/constants/categories';
+import { useAllCategories } from '@/features/categories/api';
 import { errorMessage } from '@/services/api/errors';
 import { makeStyles } from '@/theme';
 import type { ExpenseCategory } from '@/types/api';
@@ -38,12 +39,14 @@ function AddExpenseForm({ onClose, defaultDate }: { onClose: () => void; default
   const styles = useStyles();
   const toast = useToast();
   const create = useCreateExpense();
+  const { options: categoryOptions } = useAllCategories();
   const [today] = useState(todayString);
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<ExpenseCategory | null>(null);
   const [date, setDate] = useState(defaultDate ?? today);
   const [pickDate, setPickDate] = useState(false);
   const [note, setNote] = useState('');
+  const [receiptUri, setReceiptUri] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ amount?: string; category?: string; form?: string }>({});
 
   const submit = () => {
@@ -56,7 +59,7 @@ function AddExpenseForm({ onClose, defaultDate }: { onClose: () => void; default
     if (next.amount || next.category || minor === null || !category) return;
 
     create.mutate(
-      { amount: minor, category, date, note: note.trim() },
+      { amount: minor, category, date, note: note.trim(), receiptUri },
       {
         onSuccess: ({ alerts }) => {
           onClose();
@@ -120,6 +123,7 @@ function AddExpenseForm({ onClose, defaultDate }: { onClose: () => void; default
         />
       ) : null}
       <TextField value={note} onChangeText={setNote} placeholder="Note (optional), e.g. Lunch at campus" maxLength={200} icon="edit-3" />
+      <ReceiptPicker uri={receiptUri} onChange={setReceiptUri} />
       <Button label="Save expense" size="lg" fullWidth onPress={submit} loading={create.isPending} testID="expense-save" />
     </View>
   );

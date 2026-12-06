@@ -72,6 +72,13 @@ export async function wipeAllWorkspaceData(): Promise<void> {
   const db = await getDb();
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
+      DELETE FROM iou_payments;
+      DELETE FROM ious;
+      DELETE FROM goal_transactions;
+      DELETE FROM savings_goals;
+      DELETE FROM habit_logs;
+      DELETE FROM habits;
+      DELETE FROM custom_categories;
       DELETE FROM note_checklist_items;
       DELETE FROM notes;
       DELETE FROM grocery_items;

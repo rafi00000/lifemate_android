@@ -1,13 +1,14 @@
-import {
-  EXPENSE_CATEGORIES,
-  type BillRecurrence,
-  type ExpenseCategory,
-  type Priority,
-  type TaskRecurrence,
+import type {
+  BillRecurrence,
+  ExpenseCategory,
+  IouDirection,
+  Priority,
+  TaskRecurrence,
 } from '@/types/api';
 
-export const BACKUP_SCHEMA_VERSION = 1 as const;
+export const BACKUP_SCHEMA_VERSION = 2 as const;
 export const BACKUP_APP_ID = 'lifemate' as const;
+const SUPPORTED_VERSIONS = new Set<number>([1, 2]);
 
 export interface BackupProfile {
   name: string;
@@ -42,6 +43,7 @@ export interface BackupExpense {
   note: string;
   date: string;
   billId: string | null;
+  receiptUri?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -110,6 +112,78 @@ export interface BackupNote {
   updatedAt: string;
 }
 
+export interface BackupCustomCategory {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  createdAt: string;
+}
+
+export interface BackupHabit {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  targetPerWeek: number;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackupHabitLog {
+  habitId: string;
+  date: string;
+}
+
+export interface BackupSavingsGoal {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  targetAmount: number;
+  savedAmount: number;
+  targetDate: string | null;
+  notes: string;
+  completed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackupGoalTransaction {
+  id: string;
+  goalId: string;
+  deltaAmount: number;
+  note: string;
+  date: string;
+  createdAt: string;
+}
+
+export interface BackupIou {
+  id: string;
+  direction: IouDirection;
+  personName: string;
+  amount: number;
+  paidAmount: number;
+  note: string;
+  date: string;
+  dueDate: string | null;
+  settled: boolean;
+  settledOn: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackupIouPayment {
+  id: string;
+  iouId: string;
+  amount: number;
+  note: string;
+  date: string;
+  expenseId: string | null;
+  createdAt: string;
+}
+
 export interface BackupData {
   profile: BackupProfile;
   tasks: BackupTask[];
@@ -118,6 +192,13 @@ export interface BackupData {
   bills: BackupBill[];
   groceryLists: BackupGroceryList[];
   notes: BackupNote[];
+  customCategories?: BackupCustomCategory[];
+  habits?: BackupHabit[];
+  habitLogs?: BackupHabitLog[];
+  savingsGoals?: BackupSavingsGoal[];
+  goalTransactions?: BackupGoalTransaction[];
+  ious?: BackupIou[];
+  iouPayments?: BackupIouPayment[];
 }
 
 export interface BackupCounts {
@@ -128,6 +209,10 @@ export interface BackupCounts {
   groceryLists: number;
   groceryItems: number;
   notes: number;
+  customCategories?: number;
+  habits?: number;
+  savingsGoals?: number;
+  ious?: number;
 }
 
 export interface BackupManifest {
@@ -138,7 +223,7 @@ export interface BackupManifest {
 
 export interface BackupFile {
   app: typeof BACKUP_APP_ID;
-  schemaVersion: typeof BACKUP_SCHEMA_VERSION;
+  schemaVersion: 1 | typeof BACKUP_SCHEMA_VERSION;
   exportedAt: string;
   source: 'local-sqlite' | 'mongodb-export';
   manifest: BackupManifest;
@@ -226,16 +311,22 @@ export function sha256Hex(input: string): string {
 export function computeBackupManifest(data: BackupData): BackupManifest {
   const groceryItems = data.groceryLists.reduce((sum, l) => sum + l.items.length, 0);
   const totalExpenseMinor = data.expenses.reduce((sum, e) => sum + e.amount, 0);
+  const counts: BackupCounts = {
+    tasks: data.tasks.length,
+    expenses: data.expenses.length,
+    budgets: data.budgets.length,
+    bills: data.bills.length,
+    groceryLists: data.groceryLists.length,
+    groceryItems,
+    notes: data.notes.length,
+  };
+  if (data.customCategories !== undefined) counts.customCategories = data.customCategories.length;
+  if (data.habits !== undefined) counts.habits = data.habits.length;
+  if (data.savingsGoals !== undefined) counts.savingsGoals = data.savingsGoals.length;
+  if (data.ious !== undefined) counts.ious = data.ious.length;
+
   return {
-    counts: {
-      tasks: data.tasks.length,
-      expenses: data.expenses.length,
-      budgets: data.budgets.length,
-      bills: data.bills.length,
-      groceryLists: data.groceryLists.length,
-      groceryItems,
-      notes: data.notes.length,
-    },
+    counts,
     totalExpenseMinor,
     checksum: sha256Hex(JSON.stringify(data)),
   };
@@ -252,17 +343,19 @@ export function buildBackupFile(data: BackupData, source: BackupFile['source'], 
   };
 }
 
-const CATEGORIES = new Set<string>(EXPENSE_CATEGORIES);
 const PRIORITIES = new Set<string>(['low', 'medium', 'high']);
 const TASK_RECURRENCES = new Set<string>(['none', 'daily', 'weekly', 'monthly']);
 const BILL_RECURRENCES = new Set<string>(['none', 'weekly', 'monthly', 'yearly']);
+const IOU_DIRECTIONS = new Set<string>(['lent', 'borrowed']);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNonEmptyStr = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+const isValidCategory = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= 40;
 const isPosInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
 export interface ParsedBackupResult {
   backup: BackupFile;
@@ -270,7 +363,7 @@ export interface ParsedBackupResult {
 }
 
 /**
- * Strictly validates a backup JSON string, verifies integrity checksum & counts,
+ * Strictly validates a v1 or v2 backup JSON string, verifies integrity checksum & counts,
  * and sanitizes any dangling cross-table references before restore.
  */
 export function parseBackupJson(raw: string): ParsedBackupResult {
@@ -282,7 +375,7 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
   }
   if (!isObj(parsed)) throw new Error('Backup file must be a JSON object.');
   if (parsed.app !== BACKUP_APP_ID) throw new Error('This file is not a LifeMate backup.');
-  if (parsed.schemaVersion !== BACKUP_SCHEMA_VERSION) {
+  if (typeof parsed.schemaVersion !== 'number' || !SUPPORTED_VERSIONS.has(parsed.schemaVersion)) {
     throw new Error(`Unsupported backup version (${String(parsed.schemaVersion)}).`);
   }
   if (!isObj(parsed.data) || !isObj(parsed.manifest)) {
@@ -304,7 +397,7 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
     throw new Error('Backup data tables are incomplete.');
   }
 
-  // Verify checksum before any sanitization so tampering/corruption is caught immediately.
+  // Verify checksum before any sanitization/defaulting so v1 & v2 files verify identically.
   const expectedChecksum = sha256Hex(JSON.stringify(d));
   if (parsed.manifest.checksum !== expectedChecksum) {
     throw new Error('Backup integrity check failed (file may be corrupted or modified).');
@@ -313,6 +406,9 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
   const warnings: string[] = [];
   const billIds = new Set<string>();
   const expenseIds = new Set<string>();
+  const habitIds = new Set<string>();
+  const goalIds = new Set<string>();
+  const iouIds = new Set<string>();
 
   for (const t of d.tasks) {
     if (!isObj(t) || !isNonEmptyStr(t.id) || !isNonEmptyStr(t.title) || !PRIORITIES.has(String(t.priority)) || !TASK_RECURRENCES.has(String(t.recurrence))) {
@@ -332,7 +428,7 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
       !isNonEmptyStr(b.id) ||
       !isNonEmptyStr(b.name) ||
       !isPosInt(b.amount) ||
-      !CATEGORIES.has(String(b.category)) ||
+      !isValidCategory(b.category) ||
       !BILL_RECURRENCES.has(String(b.recurrence)) ||
       typeof b.dueDate !== 'string' ||
       !DATE_RE.test(b.dueDate)
@@ -347,7 +443,7 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
       !isObj(e) ||
       !isNonEmptyStr(e.id) ||
       !isPosInt(e.amount) ||
-      !CATEGORIES.has(String(e.category)) ||
+      !isValidCategory(e.category) ||
       typeof e.date !== 'string' ||
       !DATE_RE.test(e.date)
     ) {
@@ -364,7 +460,7 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
       throw new Error(`Invalid overall budget limit for ${bg.month}.`);
     }
     for (const c of bg.categories) {
-      if (!isObj(c) || !CATEGORIES.has(String(c.category)) || !isPosInt(c.limit)) {
+      if (!isObj(c) || !isValidCategory(c.category) || !isPosInt(c.limit)) {
         throw new Error(`Invalid category budget limit for ${bg.month}.`);
       }
     }
@@ -387,6 +483,82 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
     }
   }
 
+  // Optional v2 tables
+  if (d.customCategories !== undefined) {
+    if (!Array.isArray(d.customCategories)) throw new Error('Backup custom categories table is invalid.');
+    for (const c of d.customCategories) {
+      if (!isObj(c) || !isNonEmptyStr(c.id) || !isNonEmptyStr(c.name) || !isNonEmptyStr(c.icon) || !isNonEmptyStr(c.color)) {
+        throw new Error('Backup contains an invalid custom category.');
+      }
+    }
+  }
+
+  if (d.habits !== undefined) {
+    if (!Array.isArray(d.habits)) throw new Error('Backup habits table is invalid.');
+    for (const h of d.habits) {
+      if (!isObj(h) || !isNonEmptyStr(h.id) || !isNonEmptyStr(h.name) || !isPosInt(h.targetPerWeek)) {
+        throw new Error('Backup contains an invalid habit record.');
+      }
+      habitIds.add(h.id);
+    }
+  }
+
+  if (d.habitLogs !== undefined) {
+    if (!Array.isArray(d.habitLogs)) throw new Error('Backup habit logs table is invalid.');
+    for (const l of d.habitLogs) {
+      if (!isObj(l) || !isNonEmptyStr(l.habitId) || typeof l.date !== 'string' || !DATE_RE.test(l.date)) {
+        throw new Error('Backup contains an invalid habit log.');
+      }
+    }
+  }
+
+  if (d.savingsGoals !== undefined) {
+    if (!Array.isArray(d.savingsGoals)) throw new Error('Backup savings goals table is invalid.');
+    for (const g of d.savingsGoals) {
+      if (!isObj(g) || !isNonEmptyStr(g.id) || !isNonEmptyStr(g.name) || !isPosInt(g.targetAmount) || !isNonNegInt(g.savedAmount)) {
+        throw new Error('Backup contains an invalid savings goal.');
+      }
+      goalIds.add(g.id);
+    }
+  }
+
+  if (d.goalTransactions !== undefined) {
+    if (!Array.isArray(d.goalTransactions)) throw new Error('Backup goal transactions table is invalid.');
+    for (const tx of d.goalTransactions) {
+      if (!isObj(tx) || !isNonEmptyStr(tx.id) || !isNonEmptyStr(tx.goalId) || typeof tx.deltaAmount !== 'number' || !Number.isInteger(tx.deltaAmount)) {
+        throw new Error('Backup contains an invalid goal transaction.');
+      }
+    }
+  }
+
+  if (d.ious !== undefined) {
+    if (!Array.isArray(d.ious)) throw new Error('Backup IOU table is invalid.');
+    for (const iou of d.ious) {
+      if (
+        !isObj(iou) ||
+        !isNonEmptyStr(iou.id) ||
+        !IOU_DIRECTIONS.has(String(iou.direction)) ||
+        !isNonEmptyStr(iou.personName) ||
+        !isPosInt(iou.amount) ||
+        !isNonNegInt(iou.paidAmount) ||
+        typeof iou.date !== 'string' ||
+        !DATE_RE.test(iou.date)
+      ) {
+        throw new Error('Backup contains an invalid IOU record.');
+      }
+      iouIds.add(iou.id);
+    }
+  }
+
+  if (d.iouPayments !== undefined) {
+    if (!Array.isArray(d.iouPayments)) throw new Error('Backup IOU payments table is invalid.');
+    for (const p of d.iouPayments) {
+      if (!isObj(p) || !isNonEmptyStr(p.id) || !isNonEmptyStr(p.iouId) || !isPosInt(p.amount) || typeof p.date !== 'string' || !DATE_RE.test(p.date)) {
+        throw new Error('Backup contains an invalid IOU payment.');
+      }
+    }
+  }
+
   // Deep-clone data so we can sanitize dangling FKs without mutating validated input.
   const cleanData = JSON.parse(JSON.stringify(d)) as BackupData;
   for (const e of cleanData.expenses) {
@@ -401,6 +573,27 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
       b.lastPayment.expenseId = null;
     }
   }
+  if (cleanData.habitLogs) {
+    const before = cleanData.habitLogs.length;
+    cleanData.habitLogs = cleanData.habitLogs.filter((l) => habitIds.has(l.habitId));
+    if (cleanData.habitLogs.length < before) warnings.push('Removed orphaned habit check-in log(s).');
+  }
+  if (cleanData.goalTransactions) {
+    const before = cleanData.goalTransactions.length;
+    cleanData.goalTransactions = cleanData.goalTransactions.filter((tx) => goalIds.has(tx.goalId));
+    if (cleanData.goalTransactions.length < before) warnings.push('Removed orphaned goal transaction(s).');
+  }
+  if (cleanData.iouPayments) {
+    const before = cleanData.iouPayments.length;
+    cleanData.iouPayments = cleanData.iouPayments.filter((p) => iouIds.has(p.iouId));
+    if (cleanData.iouPayments.length < before) warnings.push('Removed orphaned IOU payment(s).');
+    for (const p of cleanData.iouPayments) {
+      if (p.expenseId && !expenseIds.has(p.expenseId)) {
+        warnings.push(`Cleared missing expense reference on IOU payment ${p.id}.`);
+        p.expenseId = null;
+      }
+    }
+  }
 
   const backup = parsed as unknown as BackupFile;
   const computed = computeBackupManifest(cleanData);
@@ -412,7 +605,11 @@ export function parseBackupJson(raw: string): ParsedBackupResult {
     backup.manifest.counts.budgets !== computed.counts.budgets ||
     backup.manifest.counts.groceryLists !== computed.counts.groceryLists ||
     backup.manifest.counts.groceryItems !== computed.counts.groceryItems ||
-    backup.manifest.counts.notes !== computed.counts.notes
+    backup.manifest.counts.notes !== computed.counts.notes ||
+    (backup.manifest.counts.customCategories !== undefined && backup.manifest.counts.customCategories !== computed.counts.customCategories) ||
+    (backup.manifest.counts.habits !== undefined && backup.manifest.counts.habits !== computed.counts.habits) ||
+    (backup.manifest.counts.savingsGoals !== undefined && backup.manifest.counts.savingsGoals !== computed.counts.savingsGoals) ||
+    (backup.manifest.counts.ious !== undefined && backup.manifest.counts.ious !== computed.counts.ious)
   ) {
     throw new Error('Backup manifest counts do not match data payload.');
   }

@@ -9,7 +9,7 @@ import { ChipGroup } from '@/components/ui/chip';
 import { IconButton } from '@/components/ui/icon-button';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
-import { categoryOptions } from '@/constants/categories';
+import { useAllCategories } from '@/features/categories/api';
 import { AddExpenseSheet } from '@/features/money/add-expense-sheet';
 import { useMonthExpenses } from '@/features/money/api';
 import { ExpenseRow } from '@/features/money/expense-row';
@@ -36,6 +36,7 @@ export default function ExpensesScreen() {
   const [category, setCategory] = useState<CatFilter>('all');
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
+  const { options: categoryOptions } = useAllCategories();
 
   const filters = useMemo(
     () => ({
@@ -63,7 +64,7 @@ export default function ExpensesScreen() {
 
   const filterChips = useMemo(
     () => [{ value: 'all' as const, label: 'All' }, ...categoryOptions],
-    [],
+    [categoryOptions],
   );
 
   return (

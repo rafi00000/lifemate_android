@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -92,7 +93,11 @@ export default function TasksScreen() {
   return (
     <>
       <Screen withTabBar withFab onRefresh={() => Promise.all([open.refetch(), filter === 'done' ? done.refetch() : null])}>
-        <PageTitle title="Tasks" subtitle={open.data ? subtitle : undefined} />
+        <PageTitle
+          title="Tasks"
+          subtitle={open.data ? subtitle : undefined}
+          right={<Button label="Habits" icon="activity" variant="secondary" onPress={() => router.push('/habits' as never)} />}
+        />
         <SegmentedControl<Filter>
           accessibilityLabel="Task filter"
           value={filter}

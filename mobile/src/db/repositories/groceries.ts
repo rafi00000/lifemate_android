@@ -1,6 +1,8 @@
 import { getDb } from '../client';
 import { generateId, LocalDbError } from '../types';
-import type { GroceryItem, GroceryListDetail, GroceryListSummary } from '@/types/api';
+import { alertsForExpenseDelta, getExpense } from './expenses';
+import type { BudgetAlert, Expense, ExpenseCategory, GroceryItem, GroceryListDetail, GroceryListSummary } from '@/types/api';
+import { monthKey } from '@/utils/date';
 
 interface GroceryListAggRow {
   id: string;
@@ -297,4 +299,54 @@ export async function restoreGroceryItems(listId: string, items: GroceryItem[]):
     }
     await db.runAsync('UPDATE grocery_lists SET updated_at = ? WHERE id = ?', now, listId);
   });
+}
+
+/**
+ * One-tap Grocery Checkout -> Expense: atomically logs the shopping trip as an
+ * Expense and optionally clears bought items from the cart in one SQLite transaction.
+ */
+export async function checkoutCartToExpense(
+  listId: string,
+  input: { amount: number; category: ExpenseCategory; date: string; note: string; clearCart: boolean },
+): Promise<{ expense: Expense; removed: number; restoredItems: GroceryItem[]; alerts: BudgetAlert[] }> {
+  if (!Number.isInteger(input.amount) || input.amount <= 0 || input.amount > 100_000_000_000) {
+    throw new LocalDbError('VALIDATION', 'Enter a valid total amount.');
+  }
+  const db = await getDb();
+  const boughtRows = input.clearCart
+    ? await db.getAllAsync<GroceryItemRow>(
+        'SELECT * FROM grocery_items WHERE list_id = ? AND purchased = 1 ORDER BY created_at ASC',
+        listId,
+      )
+    : [];
+
+  const expenseId = generateId();
+  const now = new Date().toISOString();
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+      expenseId,
+      input.amount,
+      input.category.trim(),
+      input.note.trim().slice(0, 200),
+      input.date,
+      now,
+      now,
+    );
+    if (input.clearCart && boughtRows.length > 0) {
+      await db.runAsync('DELETE FROM grocery_items WHERE list_id = ? AND purchased = 1', listId);
+      await db.runAsync('UPDATE grocery_lists SET updated_at = ? WHERE id = ?', now, listId);
+    }
+  });
+
+  const expense = await getExpense(expenseId);
+  const alerts = await alertsForExpenseDelta(monthKey(input.date), expense.category, expense.amount, expense.amount);
+  return {
+    expense,
+    removed: boughtRows.length,
+    restoredItems: boughtRows.map(mapItem),
+    alerts,
+  };
 }

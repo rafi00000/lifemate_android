@@ -3,7 +3,6 @@ import { generateId, LocalDbError, type SqlParam } from '../types';
 import { getBudgetPlan } from './budgets';
 import { computeBudgetStatus, computeCrossedAlerts } from '@/features/money/budget-status';
 import {
-  EXPENSE_CATEGORIES,
   type BudgetAlert,
   type Expense,
   type ExpenseCategory,
@@ -13,8 +12,6 @@ import {
 } from '@/types/api';
 import { monthKey, monthRange, shiftMonth } from '@/utils/date';
 
-const VALID_CATEGORIES = new Set<string>(EXPENSE_CATEGORIES);
-
 interface ExpenseRow {
   id: string;
   amount: number;
@@ -22,6 +19,7 @@ interface ExpenseRow {
   note: string;
   date: string;
   bill_id: string | null;
+  receipt_uri: string | null;
   created_at: string;
 }
 
@@ -32,6 +30,7 @@ const mapExpense = (r: ExpenseRow): Expense => ({
   note: r.note,
   date: r.date,
   bill: r.bill_id,
+  receiptUri: r.receipt_uri ?? null,
   createdAt: r.created_at,
 });
 
@@ -187,7 +186,8 @@ function validateExpenseInput(input: ExpenseInput) {
   if (!Number.isInteger(input.amount) || input.amount <= 0 || input.amount > 100_000_000_000) {
     throw new LocalDbError('VALIDATION', 'Enter a valid expense amount.');
   }
-  if (!VALID_CATEGORIES.has(input.category)) throw new LocalDbError('VALIDATION', 'Select a valid category.');
+  const cat = input.category.trim();
+  if (!cat || cat.length > 40) throw new LocalDbError('VALIDATION', 'Select a valid category.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new LocalDbError('VALIDATION', 'Select a valid date.');
   if (input.note.trim().length > 200) throw new LocalDbError('VALIDATION', 'Note is too long.');
 }
@@ -199,13 +199,14 @@ export async function createExpense(input: ExpenseInput): Promise<{ data: Expens
   const now = new Date().toISOString();
 
   await db.runAsync(
-    `INSERT INTO expenses (id, amount, category, note, date, bill_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
+    `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
     id,
     input.amount,
-    input.category,
+    input.category.trim(),
     input.note.trim(),
     input.date,
+    input.receiptUri ?? null,
     now,
     now,
   );
@@ -225,16 +226,18 @@ export async function updateExpense(
     category: patch.category ?? prev.category,
     note: patch.note !== undefined ? patch.note.trim() : prev.note,
     date: patch.date ?? prev.date,
+    receiptUri: patch.receiptUri !== undefined ? patch.receiptUri : prev.receiptUri,
   };
   validateExpenseInput(next);
 
   const now = new Date().toISOString();
   await db.runAsync(
-    `UPDATE expenses SET amount = ?, category = ?, note = ?, date = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE expenses SET amount = ?, category = ?, note = ?, date = ?, receipt_uri = ?, updated_at = ? WHERE id = ?`,
     next.amount,
-    next.category,
+    next.category.trim(),
     next.note,
     next.date,
+    next.receiptUri ?? null,
     now,
     id,
   );

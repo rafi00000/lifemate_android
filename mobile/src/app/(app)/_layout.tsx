@@ -27,6 +27,7 @@ export default function AppLayout() {
         <Stack.Screen name="bill-editor" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="budget" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="note-editor" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="search" options={{ animation: 'fade' }} />
       </Stack>
       <AppLockGate />
     </View>

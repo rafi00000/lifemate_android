@@ -9,15 +9,17 @@ import { Button } from '@/components/ui/button';
 import { ChipGroup } from '@/components/ui/chip';
 import { Calendar } from '@/components/ui/date-picker';
 import { IconButton } from '@/components/ui/icon-button';
+import { ReceiptPicker } from '@/components/ui/receipt-picker';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
-import { categoryOptions } from '@/constants/categories';
+import { useAllCategories } from '@/features/categories/api';
 import { EditorScaffold } from '@/features/forms/editor-scaffold';
 import { FormError } from '@/features/forms/form-error';
 import { FormSection } from '@/features/forms/form-section';
 import { useDeleteExpense, useExpense, useUpdateExpense } from '@/features/money/api';
 import { alertToast } from '@/features/money/budget-copy';
 import { errorMessage } from '@/services/api/errors';
+import { deleteReceiptPhoto } from '@/services/receipts/storage';
 import type { Expense, ExpenseCategory } from '@/types/api';
 import { formatLongDate } from '@/utils/date';
 import { parseMoneyInput, toMoneyInput } from '@/utils/money';
@@ -54,22 +56,26 @@ export default function ExpenseEditorScreen() {
 function ExpenseForm({ expense }: { expense: Expense }) {
   const update = useUpdateExpense();
   const remove = useDeleteExpense();
+  const { options: categoryOptions } = useAllCategories();
   const confirm = useConfirm();
   const toast = useToast();
   const [amount, setAmount] = useState(toMoneyInput(expense.amount));
   const [category, setCategory] = useState<ExpenseCategory>(expense.category);
   const [date, setDate] = useState(expense.date);
   const [note, setNote] = useState(expense.note);
+  const [receiptUri, setReceiptUri] = useState<string | null>(expense.receiptUri);
   const [error, setError] = useState<string>();
 
   const save = () => {
     const minor = parseMoneyInput(amount);
     if (minor === null) return setError('Enter an amount like 250 or 99.50');
     setError(undefined);
+    const oldReceipt = expense.receiptUri;
     update.mutate(
-      { id: expense.id, input: { amount: minor, category, date, note: note.trim() } },
+      { id: expense.id, input: { amount: minor, category, date, note: note.trim(), receiptUri } },
       {
         onSuccess: ({ alerts }) => {
+          if (oldReceipt && oldReceipt !== receiptUri) void deleteReceiptPhoto(oldReceipt);
           const msg = alertToast(alerts);
           if (msg) toast.warning(msg);
           else toast.success('Expense updated');
@@ -84,6 +90,7 @@ function ExpenseForm({ expense }: { expense: Expense }) {
     if (!(await confirm({ title: 'Delete this expense?', message: 'Your monthly totals will update.', confirmLabel: 'Delete', destructive: true }))) return;
     remove.mutate(expense.id, {
       onSuccess: () => {
+        if (expense.receiptUri) void deleteReceiptPhoto(expense.receiptUri);
         toast.success('Expense deleted');
         goBack();
       },
@@ -117,6 +124,9 @@ function ExpenseForm({ expense }: { expense: Expense }) {
       </FormSection>
       <FormSection label="Note" icon="edit-3">
         <TextField value={note} onChangeText={setNote} placeholder="What was it for?" maxLength={200} />
+      </FormSection>
+      <FormSection label="Receipt photo" icon="camera">
+        <ReceiptPicker uri={receiptUri} onChange={setReceiptUri} />
       </FormSection>
     </EditorScaffold>
   );

@@ -14,7 +14,7 @@ import { IconButton } from '@/components/ui/icon-button';
 import { Divider } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
-import { categoryOptions } from '@/constants/categories';
+import { useAllCategories } from '@/features/categories/api';
 import { useBill, useDeleteBill, useSaveBill } from '@/features/bills/api';
 import { PayBillSheet } from '@/features/bills/pay-bill-sheet';
 import { EditorScaffold } from '@/features/forms/editor-scaffold';
@@ -57,6 +57,7 @@ function BillForm({ bill }: { bill?: Bill }) {
   const editing = !!bill;
   const save = useSaveBill();
   const remove = useDeleteBill();
+  const { options: categoryOptions } = useAllCategories();
   const payments = useBillPayments(bill?.id);
   const defaultReminderTime = useProfile((s) => s.profile?.defaultReminderTime ?? '09:00');
   const confirm = useConfirm();

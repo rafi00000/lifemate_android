@@ -8,16 +8,19 @@ import { SectionHeader } from '@/components/layout/headers';
 import { Screen } from '@/components/layout/screen';
 import { AnimatedAmount } from '@/components/ui/animated-amount';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Icon } from '@/components/ui/icon';
+import { IconButton } from '@/components/ui/icon-button';
 import { Avatar, Divider, Pill } from '@/components/ui/misc';
 import { ProgressBar, ProgressRing, useStateColor } from '@/components/ui/progress';
 import { Text } from '@/components/ui/text';
-import { CATEGORY_META } from '@/constants/categories';
 import { BillRow } from '@/features/bills/bill-row';
 import { PayBillSheet } from '@/features/bills/pay-bill-sheet';
+import { useAllCategories } from '@/features/categories/api';
 import { useDashboard } from '@/features/dashboard/api';
 import { QuickActions } from '@/features/dashboard/quick-actions';
 import { QuickAddGrocerySheet } from '@/features/groceries/quick-add-item-sheet';
+import { useHabits, useToggleHabit } from '@/features/habits/api';
 import { AddExpenseSheet } from '@/features/money/add-expense-sheet';
 import { budgetHeadline, categoryWarning } from '@/features/money/budget-copy';
 import { QuickAddTaskSheet } from '@/features/tasks/quick-add-sheet';
@@ -29,6 +32,7 @@ import { useProfile } from '@/store/auth';
 import { enterCard, makeStyles, useTheme } from '@/theme';
 import type { Bill, Dashboard } from '@/types/api';
 import { daysInMonth, formatLongDate, formatMonth, greetingFor, parseParts } from '@/utils/date';
+import { haptics } from '@/utils/haptics';
 import { formatMoney } from '@/utils/money';
 
 export default function TodayScreen() {
@@ -54,9 +58,17 @@ export default function TodayScreen() {
               {greetingFor()}, {firstName}
             </Text>
           </View>
-          <Pressable onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Profile and settings" hitSlop={8}>
-            <Avatar name={user?.name ?? '?'} size={44} />
-          </Pressable>
+          <View style={styles.headerRight}>
+            <IconButton
+              icon="search"
+              label="Search everything"
+              size={44}
+              onPress={() => router.push('/search' as never)}
+            />
+            <Pressable onPress={() => router.push('/settings')} accessibilityRole="button" accessibilityLabel="Profile and settings" hitSlop={8}>
+              <Avatar name={user?.name ?? '?'} size={44} />
+            </Pressable>
+          </View>
         </Animated.View>
 
         {dashboard.isPending ? (
@@ -83,6 +95,7 @@ export default function TodayScreen() {
             {isBrandNew(d) ? <GettingStarted onAddTask={() => setSheet('task')} onAddExpense={() => setSheet('expense')} /> : null}
 
             <TodayTasks data={d} today={today} onAdd={() => setSheet('task')} />
+            <TodayHabits today={today} />
             <Animated.View entering={enterCard(4)}>
               <MoneyCard data={d} today={today} />
             </Animated.View>
@@ -186,9 +199,71 @@ function TodayTasks({ data, today, onAdd }: { data: Dashboard; today: string; on
   );
 }
 
+function TodayHabits({ today }: { today: string }) {
+  const styles = useStyles();
+  const habits = useHabits(today);
+  const toggle = useToggleHabit();
+  const list = habits.data ?? [];
+  const doneCount = list.filter((h) => h.completedToday).length;
+
+  return (
+    <Animated.View entering={enterCard(3)}>
+      <SectionHeader
+        title="Daily habits"
+        meta={list.length > 0 ? `${doneCount}/${list.length}` : undefined}
+        actionLabel={list.length > 0 ? 'Streaks' : 'Explore'}
+        onAction={() => router.push('/habits' as never)}
+      />
+      <Card padded={false}>
+        {list.length === 0 ? (
+          <Pressable
+            style={styles.inlineEmpty}
+            onPress={() => router.push('/habits' as never)}
+            accessibilityRole="button"
+            accessibilityLabel="Start tracking daily habits">
+            <Icon name="activity" size={20} tone="primary" />
+            <Text variant="callout" tone="textSecondary" style={styles.flex}>
+              Build daily streaks — water, walking, reading.
+            </Text>
+            <Icon name="chevron-right" size={18} tone="textTertiary" />
+          </Pressable>
+        ) : (
+          <View style={styles.cardInner}>
+            {list.slice(0, 5).map((h, i) => (
+              <View key={h.id}>
+                {i > 0 ? <Divider inset={38} /> : null}
+                <View style={styles.habitRow}>
+                  <Checkbox
+                    checked={h.completedToday}
+                    ringColor={h.color}
+                    label={`Check in ${h.name}`}
+                    onToggle={() => {
+                      haptics.selection();
+                      toggle.mutate({ habitId: h.id, date: today });
+                    }}
+                  />
+                  <Pressable style={styles.flex} onPress={() => router.push('/habits' as never)}>
+                    <Text variant="bodyMedium" numberOfLines={1} tone={h.completedToday ? 'textSecondary' : 'text'}>
+                      {h.name}
+                    </Text>
+                  </Pressable>
+                  {h.currentStreak > 0 ? (
+                    <Pill label={`${h.currentStreak}d`} tone={h.currentStreak >= 3 ? 'success' : 'neutral'} icon="zap" />
+                  ) : null}
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+      </Card>
+    </Animated.View>
+  );
+}
+
 function MoneyCard({ data, today }: { data: Dashboard; today: string }) {
   const t = useTheme();
   const styles = useStyles();
+  const { getMeta, metaMap } = useAllCategories();
   const { spending } = data;
   const budget = spending.overallBudget;
   const color = useStateColor(budget?.state ?? 'neutral');
@@ -232,22 +307,25 @@ function MoneyCard({ data, today }: { data: Dashboard; today: string }) {
         )}
         {spending.topCategories.length > 0 ? (
           <View style={styles.categories}>
-            {spending.topCategories.map((c) => (
-              <View key={c.category} style={styles.catChip}>
-                <View style={[styles.dot, { backgroundColor: CATEGORY_META[c.category].color }]} />
-                <Text variant="label" tone="textSecondary">
-                  {CATEGORY_META[c.category].label}
-                </Text>
-                <Text variant="amountSmall">{formatMoney(c.total)}</Text>
-              </View>
-            ))}
+            {spending.topCategories.map((c) => {
+              const meta = getMeta(c.category);
+              return (
+                <View key={c.category} style={styles.catChip}>
+                  <View style={[styles.dot, { backgroundColor: meta.color }]} />
+                  <Text variant="label" tone="textSecondary">
+                    {meta.label}
+                  </Text>
+                  <Text variant="amountSmall">{formatMoney(c.total)}</Text>
+                </View>
+              );
+            })}
           </View>
         ) : null}
         {spending.categoryWarnings.length > 0 ? (
           <View style={[styles.warning, { backgroundColor: spending.categoryWarnings.some((w) => w.state === 'over') ? t.colors.dangerSoft : t.colors.warningSoft }]}>
             <Icon name="info" size={14} tone={spending.categoryWarnings.some((w) => w.state === 'over') ? 'dangerText' : 'warningText'} />
             <Text variant="caption" tone={spending.categoryWarnings.some((w) => w.state === 'over') ? 'dangerText' : 'warningText'} style={styles.flex}>
-              {spending.categoryWarnings.map((w) => categoryWarning(w.category, w)).join(' · ')}
+              {spending.categoryWarnings.map((w) => categoryWarning(w.category, w, metaMap)).join(' · ')}
             </Text>
           </View>
         ) : null}
@@ -367,7 +445,9 @@ function DashboardSkeleton() {
 const useStyles = makeStyles((t) => ({
   flex: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: t.space.md, paddingTop: t.space.lg, paddingBottom: t.space.xl },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: t.space.xs },
   greeting: { marginTop: t.space.xs },
+  habitRow: { flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingVertical: t.space.md },
   hero: { flexDirection: 'row', alignItems: 'center', gap: t.space.xl, padding: t.space.xl },
   heroSupport: { marginTop: t.space.xs },
   quick: { marginTop: t.space.lg },

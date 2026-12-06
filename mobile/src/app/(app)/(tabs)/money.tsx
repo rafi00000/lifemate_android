@@ -11,11 +11,12 @@ import { Screen } from '@/components/layout/screen';
 import { AnimatedAmount } from '@/components/ui/animated-amount';
 import { Card } from '@/components/ui/card';
 import { Fab } from '@/components/ui/fab';
-import { Icon } from '@/components/ui/icon';
+import { Icon, type IconName } from '@/components/ui/icon';
 import { Divider, Pill } from '@/components/ui/misc';
 import { ProgressBar, useStateColor } from '@/components/ui/progress';
 import { Text } from '@/components/ui/text';
-import { CATEGORY_META } from '@/constants/categories';
+import { useAllCategories } from '@/features/categories/api';
+import { MonthlyDigestCard } from '@/features/insights/monthly-digest-card';
 import { AddExpenseSheet } from '@/features/money/add-expense-sheet';
 import { useMonthExpenses, useMonthSummary } from '@/features/money/api';
 import { budgetHeadline } from '@/features/money/budget-copy';
@@ -74,6 +75,16 @@ export default function MoneyScreen() {
             <>
               <Animated.View entering={enterCard(0)}>
                 <SummaryCard summary={s} month={month} today={today} />
+              </Animated.View>
+
+              <Animated.View entering={enterCard(1)} style={styles.toolsRow}>
+                <MoneyToolChip icon="target" label="Goals" onPress={() => router.push('/goals' as never)} />
+                <MoneyToolChip icon="users" label="Lend / Borrow" onPress={() => router.push('/ious' as never)} />
+                <MoneyToolChip icon="tag" label="Categories" onPress={() => router.push('/categories' as never)} />
+              </Animated.View>
+
+              <Animated.View entering={enterCard(1)} style={styles.digestWrap}>
+                <MonthlyDigestCard month={month} today={today} />
               </Animated.View>
 
               {s.total > 0 ? (
@@ -216,8 +227,21 @@ function SummaryCard({ summary, month, today }: { summary: MonthSummary; month: 
   );
 }
 
+function MoneyToolChip({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  const styles = useStyles();
+  return (
+    <Card onPress={onPress} style={styles.toolChip} accessibilityLabel={label}>
+      <Icon name={icon} size={17} tone="primary" />
+      <Text variant="label" numberOfLines={1}>
+        {label}
+      </Text>
+    </Card>
+  );
+}
+
 function BreakdownCard({ summary }: { summary: MonthSummary }) {
   const styles = useStyles();
+  const { getMeta } = useAllCategories();
   const budgets = new Map<string, BudgetStatus>(summary.budget.categories.map((c) => [c.category, c]));
   const top = summary.byCategory[0];
 
@@ -225,16 +249,16 @@ function BreakdownCard({ summary }: { summary: MonthSummary }) {
     <Card>
       <View style={styles.donutWrap}>
         <DonutChart
-          segments={summary.byCategory.map((c) => ({ key: c.category, value: c.total, color: CATEGORY_META[c.category].color }))}
+          segments={summary.byCategory.map((c) => ({ key: c.category, value: c.total, color: getMeta(c.category).color }))}
           accessibilityLabel={`Spending by category. ${summary.byCategory
-            .map((c) => `${CATEGORY_META[c.category].label} ${percentOf(c.total, summary.total)} percent`)
+            .map((c) => `${getMeta(c.category).label} ${percentOf(c.total, summary.total)} percent`)
             .join(', ')}`}>
           <Text variant="label" tone="textSecondary">
             Top
           </Text>
           {top ? (
             <>
-              <Text variant="cardTitle">{CATEGORY_META[top.category].label}</Text>
+              <Text variant="cardTitle">{getMeta(top.category).label}</Text>
               <Text variant="caption" tone="textSecondary">
                 {percentOf(top.total, summary.total)}%
               </Text>
@@ -244,7 +268,7 @@ function BreakdownCard({ summary }: { summary: MonthSummary }) {
       </View>
       <View style={styles.legend}>
         {summary.byCategory.map((c) => {
-          const meta = CATEGORY_META[c.category];
+          const meta = getMeta(c.category);
           const budget = budgets.get(c.category);
           return (
             <View key={c.category} style={styles.legendRow}>
@@ -309,4 +333,7 @@ const useStyles = makeStyles((t) => ({
   dayGroup: { marginBottom: t.space.lg },
   dayHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.sm, paddingHorizontal: t.space.xs },
   cardInner: { paddingHorizontal: t.space.lg },
+  toolsRow: { flexDirection: 'row', gap: t.space.sm, marginTop: t.space.md },
+  toolChip: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: t.space.xs + 2, paddingVertical: t.space.md, paddingHorizontal: t.space.sm },
+  digestWrap: { marginTop: t.space.md },
 }));

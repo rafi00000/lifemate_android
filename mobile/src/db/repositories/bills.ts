@@ -2,7 +2,6 @@ import { getDb } from '../client';
 import { generateId, LocalDbError } from '../types';
 import { alertsForExpenseDelta } from './expenses';
 import {
-  EXPENSE_CATEGORIES,
   type Bill,
   type BillInput,
   type BillRecurrence,
@@ -10,8 +9,6 @@ import {
   type ExpenseCategory,
 } from '@/types/api';
 import { monthKey, nextOccurrence, parseParts } from '@/utils/date';
-
-const VALID_CATEGORIES = new Set<string>(EXPENSE_CATEGORIES);
 
 interface BillRow {
   id: string;
@@ -60,7 +57,8 @@ function validateBillInput(input: BillInput) {
   if (!Number.isInteger(input.amount) || input.amount <= 0 || input.amount > 100_000_000_000) {
     throw new LocalDbError('VALIDATION', 'Enter a valid bill amount.');
   }
-  if (!VALID_CATEGORIES.has(input.category)) throw new LocalDbError('VALIDATION', 'Select a valid category.');
+  const cat = input.category.trim();
+  if (!cat || cat.length > 40) throw new LocalDbError('VALIDATION', 'Select a valid category.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) throw new LocalDbError('VALIDATION', 'Select a valid due date.');
   if (input.reminderDaysBefore !== null && (input.reminderDaysBefore < 0 || input.reminderDaysBefore > 14)) {
     throw new LocalDbError('VALIDATION', 'Reminder lead days must be between 0 and 14.');

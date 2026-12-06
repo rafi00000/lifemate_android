@@ -4,7 +4,7 @@ import Animated from 'react-native-reanimated';
 import { Icon } from '@/components/ui/icon';
 import { IconBadge } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
-import { CATEGORY_META } from '@/constants/categories';
+import { useAllCategories } from '@/features/categories/api';
 import { enterFade, exitFade, layoutTransition, makeStyles } from '@/theme';
 import type { Expense } from '@/types/api';
 import { formatMoney } from '@/utils/money';
@@ -16,7 +16,8 @@ interface ExpenseRowProps {
 
 export const ExpenseRow = memo(function ExpenseRow({ expense, onPress }: ExpenseRowProps) {
   const styles = useStyles();
-  const meta = CATEGORY_META[expense.category];
+  const { getMeta } = useAllCategories();
+  const meta = getMeta(expense.category);
   const title = expense.note || meta.label;
   return (
     <Animated.View entering={enterFade} exiting={exitFade} layout={layoutTransition}>
@@ -36,6 +37,7 @@ export const ExpenseRow = memo(function ExpenseRow({ expense, onPress }: Expense
               {meta.label}
             </Text>
             {expense.bill ? <Icon name="calendar" size={12} tone="textTertiary" /> : null}
+            {expense.receiptUri ? <Icon name="camera" size={12} tone="textTertiary" /> : null}
           </View>
         </View>
         <Text variant="amount">{formatMoney(expense.amount)}</Text>

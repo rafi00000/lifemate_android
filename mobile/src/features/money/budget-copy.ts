@@ -1,9 +1,9 @@
-import { CATEGORY_META } from '@/constants/categories';
+import { resolveCategoryMeta, type CategoryMeta } from '@/constants/categories';
 import type { BudgetAlert, BudgetStatus, ExpenseCategory } from '@/types/api';
 import { formatMoney, percentOf } from '@/utils/money';
 
-const scopeLabel = (scope: BudgetAlert['scope']) =>
-  scope === 'overall' ? 'monthly budget' : `${CATEGORY_META[scope].label.toLowerCase()} budget`;
+const scopeLabel = (scope: BudgetAlert['scope'], customMap?: Map<string, CategoryMeta>) =>
+  scope === 'overall' ? 'monthly budget' : `${resolveCategoryMeta(scope, customMap).label.toLowerCase()} budget`;
 
 /** Whole taka, rounded down: a daily allowance never needs poisha. */
 const wholeTaka = (minor: number) => formatMoney(Math.floor(minor / 100) * 100);
@@ -31,8 +31,8 @@ export function budgetHeadline(status: BudgetStatus, daysLeft: number): string {
   return `${wholeTaka(status.remaining)} left · ${wholeTaka(perDay)}/day`;
 }
 
-export function categoryWarning(category: ExpenseCategory, status: BudgetStatus): string {
-  const label = CATEGORY_META[category].label;
+export function categoryWarning(category: ExpenseCategory, status: BudgetStatus, customMap?: Map<string, CategoryMeta>): string {
+  const label = resolveCategoryMeta(category, customMap).label;
   return status.state === 'over'
     ? `${label} is ${formatMoney(-status.remaining)} over budget`
     : `${label} budget ${percentOf(status.spent, status.limit)}% used`;

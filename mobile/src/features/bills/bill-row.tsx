@@ -5,7 +5,7 @@ import { Icon } from '@/components/ui/icon';
 import { IconBadge } from '@/components/ui/misc';
 import { PressableScale } from '@/components/ui/pressable-scale';
 import { Text } from '@/components/ui/text';
-import { CATEGORY_META } from '@/constants/categories';
+import { useAllCategories } from '@/features/categories/api';
 import { enterFade, exitFade, layoutTransition, makeStyles } from '@/theme';
 import type { Bill, BillRecurrence } from '@/types/api';
 import { diffDays, dueLabel, formatDayMonth, todayString } from '@/utils/date';
@@ -28,10 +28,11 @@ interface BillRowProps {
 
 export const BillRow = memo(function BillRow({ bill, today = todayString(), onPress, onPay, compact }: BillRowProps) {
   const styles = useStyles();
+  const { getMeta } = useAllCategories();
   const days = diffDays(today, bill.dueDate);
   const overdue = !bill.isPaid && days < 0;
   const soon = !bill.isPaid && days >= 0 && days <= 3;
-  const meta = CATEGORY_META[bill.category];
+  const meta = getMeta(bill.category);
   const label = bill.isPaid
     ? `Paid${bill.lastPayment ? ` on ${formatDayMonth(bill.lastPayment.paidOn, today)}` : ''}`
     : dueLabel(bill.dueDate, today);

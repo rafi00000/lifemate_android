@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import { getDb } from '@/db/client';
 import { getProfile } from '@/db/repositories/profile';
-import type { BillRecurrence, ExpenseCategory, Priority, TaskRecurrence } from '@/types/api';
+import type { BillRecurrence, ExpenseCategory, IouDirection, Priority, TaskRecurrence } from '@/types/api';
 import { todayString } from '@/utils/date';
 import { toMoneyInput } from '@/utils/money';
 import {
@@ -12,12 +12,29 @@ import {
   type ParsedBackupResult,
 } from './schema';
 
-/** Reads every domain table from local SQLite into a checksummed BackupFile. */
+/** Reads every domain table (v1 + v2) from local SQLite into a checksummed BackupFile. */
 export async function exportBackupData(): Promise<BackupFile> {
   const db = await getDb();
   const profile = await getProfile();
 
-  const [tasks, expenses, budgets, budgetCats, bills, lists, items, notes, checklist] = await Promise.all([
+  const [
+    tasks,
+    expenses,
+    budgets,
+    budgetCats,
+    bills,
+    lists,
+    items,
+    notes,
+    checklist,
+    customCategories,
+    habits,
+    habitLogs,
+    savingsGoals,
+    goalTransactions,
+    ious,
+    iouPayments,
+  ] = await Promise.all([
     db.getAllAsync<{
       id: string; title: string; notes: string; priority: Priority;
       due_date: string | null; due_time: string | null; recurrence: TaskRecurrence;
@@ -27,7 +44,8 @@ export async function exportBackupData(): Promise<BackupFile> {
     }>('SELECT * FROM tasks ORDER BY created_at ASC'),
     db.getAllAsync<{
       id: string; amount: number; category: ExpenseCategory; note: string;
-      date: string; bill_id: string | null; created_at: string; updated_at: string;
+      date: string; bill_id: string | null; receipt_uri: string | null;
+      created_at: string; updated_at: string;
     }>('SELECT * FROM expenses ORDER BY date DESC, id DESC'),
     db.getAllAsync<{ month: string; overall: number | null; created_at: string; updated_at: string }>(
       'SELECT * FROM budgets ORDER BY month ASC',
@@ -55,6 +73,33 @@ export async function exportBackupData(): Promise<BackupFile> {
     db.getAllAsync<{ id: string; note_id: string; position: number; text: string; done: number }>(
       'SELECT * FROM note_checklist_items ORDER BY note_id, position ASC',
     ),
+    db.getAllAsync<{ id: string; name: string; icon: string; color: string; created_at: string }>(
+      'SELECT * FROM custom_categories ORDER BY created_at ASC',
+    ),
+    db.getAllAsync<{
+      id: string; name: string; icon: string; color: string; target_per_week: number;
+      archived: number; created_at: string; updated_at: string;
+    }>('SELECT * FROM habits ORDER BY created_at ASC'),
+    db.getAllAsync<{ habit_id: string; date: string }>(
+      'SELECT habit_id, date FROM habit_logs ORDER BY habit_id ASC, date ASC',
+    ),
+    db.getAllAsync<{
+      id: string; name: string; icon: string; color: string; target_amount: number;
+      saved_amount: number; target_date: string | null; notes: string; completed: number;
+      created_at: string; updated_at: string;
+    }>('SELECT * FROM savings_goals ORDER BY created_at ASC'),
+    db.getAllAsync<{
+      id: string; goal_id: string; delta_amount: number; note: string; date: string; created_at: string;
+    }>('SELECT * FROM goal_transactions ORDER BY date ASC, created_at ASC'),
+    db.getAllAsync<{
+      id: string; direction: IouDirection; person_name: string; amount: number;
+      paid_amount: number; note: string; date: string; due_date: string | null;
+      settled: number; settled_on: string | null; created_at: string; updated_at: string;
+    }>('SELECT * FROM ious ORDER BY created_at ASC'),
+    db.getAllAsync<{
+      id: string; iou_id: string; amount: number; note: string; date: string;
+      expense_id: string | null; created_at: string;
+    }>('SELECT * FROM iou_payments ORDER BY date ASC, created_at ASC'),
   ]);
 
   const catsByMonth = new Map<string, { category: ExpenseCategory; limit: number }[]>();
@@ -120,6 +165,7 @@ export async function exportBackupData(): Promise<BackupFile> {
       note: e.note,
       date: e.date,
       billId: e.bill_id,
+      receiptUri: e.receipt_uri,
       createdAt: e.created_at,
       updatedAt: e.updated_at,
     })),
@@ -168,13 +214,78 @@ export async function exportBackupData(): Promise<BackupFile> {
       createdAt: n.created_at,
       updatedAt: n.updated_at,
     })),
+    customCategories: customCategories.map((c) => ({
+      id: c.id,
+      name: c.name,
+      icon: c.icon,
+      color: c.color,
+      createdAt: c.created_at,
+    })),
+    habits: habits.map((h) => ({
+      id: h.id,
+      name: h.name,
+      icon: h.icon,
+      color: h.color,
+      targetPerWeek: h.target_per_week,
+      archived: h.archived === 1,
+      createdAt: h.created_at,
+      updatedAt: h.updated_at,
+    })),
+    habitLogs: habitLogs.map((l) => ({
+      habitId: l.habit_id,
+      date: l.date,
+    })),
+    savingsGoals: savingsGoals.map((g) => ({
+      id: g.id,
+      name: g.name,
+      icon: g.icon,
+      color: g.color,
+      targetAmount: g.target_amount,
+      savedAmount: g.saved_amount,
+      targetDate: g.target_date,
+      notes: g.notes,
+      completed: g.completed === 1,
+      createdAt: g.created_at,
+      updatedAt: g.updated_at,
+    })),
+    goalTransactions: goalTransactions.map((tx) => ({
+      id: tx.id,
+      goalId: tx.goal_id,
+      deltaAmount: tx.delta_amount,
+      note: tx.note,
+      date: tx.date,
+      createdAt: tx.created_at,
+    })),
+    ious: ious.map((i) => ({
+      id: i.id,
+      direction: i.direction,
+      personName: i.person_name,
+      amount: i.amount,
+      paidAmount: i.paid_amount,
+      note: i.note,
+      date: i.date,
+      dueDate: i.due_date,
+      settled: i.settled === 1,
+      settledOn: i.settled_on,
+      createdAt: i.created_at,
+      updatedAt: i.updated_at,
+    })),
+    iouPayments: iouPayments.map((p) => ({
+      id: p.id,
+      iouId: p.iou_id,
+      amount: p.amount,
+      note: p.note,
+      date: p.date,
+      expenseId: p.expense_id,
+      createdAt: p.created_at,
+    })),
   };
 
   return buildBackupFile(data, 'local-sqlite');
 }
 
 /**
- * Atomically restores a validated backup into local SQLite. If any insert or
+ * Atomically restores a validated v1 or v2 backup into local SQLite. If any insert or
  * foreign-key check fails, the SQLite transaction rolls back completely,
  * leaving existing user data 100% intact.
  */
@@ -184,6 +295,13 @@ export async function restoreBackupData(backup: BackupFile): Promise<void> {
 
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
+      DELETE FROM iou_payments;
+      DELETE FROM ious;
+      DELETE FROM goal_transactions;
+      DELETE FROM savings_goals;
+      DELETE FROM habit_logs;
+      DELETE FROM habits;
+      DELETE FROM custom_categories;
       DELETE FROM note_checklist_items;
       DELETE FROM notes;
       DELETE FROM grocery_items;
@@ -205,6 +323,13 @@ export async function restoreBackupData(backup: BackupFile): Promise<void> {
       data.profile.createdAt,
       data.profile.updatedAt,
     );
+
+    for (const c of data.customCategories ?? []) {
+      await db.runAsync(
+        `INSERT INTO custom_categories (id, name, icon, color, created_at) VALUES (?, ?, ?, ?, ?)`,
+        c.id, c.name, c.icon, c.color, c.createdAt,
+      );
+    }
 
     for (const t of data.tasks) {
       await db.runAsync(
@@ -234,9 +359,9 @@ export async function restoreBackupData(backup: BackupFile): Promise<void> {
 
     for (const e of data.expenses) {
       await db.runAsync(
-        `INSERT INTO expenses (id, amount, category, note, date, bill_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        e.id, e.amount, e.category, e.note, e.date, e.billId, e.createdAt, e.updatedAt,
+        `INSERT INTO expenses (id, amount, category, note, date, bill_id, receipt_uri, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        e.id, e.amount, e.category, e.note, e.date, e.billId, e.receiptUri ?? null, e.createdAt, e.updatedAt,
       );
     }
 
@@ -280,6 +405,55 @@ export async function restoreBackupData(backup: BackupFile): Promise<void> {
           c.id, n.id, pos, c.text, c.done ? 1 : 0,
         );
       }
+    }
+
+    for (const h of data.habits ?? []) {
+      await db.runAsync(
+        `INSERT INTO habits (id, name, icon, color, target_per_week, archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        h.id, h.name, h.icon, h.color, h.targetPerWeek, h.archived ? 1 : 0, h.createdAt, h.updatedAt,
+      );
+    }
+
+    for (const l of data.habitLogs ?? []) {
+      await db.runAsync(
+        `INSERT INTO habit_logs (habit_id, date) VALUES (?, ?)`,
+        l.habitId, l.date,
+      );
+    }
+
+    for (const g of data.savingsGoals ?? []) {
+      await db.runAsync(
+        `INSERT INTO savings_goals
+          (id, name, icon, color, target_amount, saved_amount, target_date, notes, completed, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        g.id, g.name, g.icon, g.color, g.targetAmount, g.savedAmount, g.targetDate, g.notes, g.completed ? 1 : 0, g.createdAt, g.updatedAt,
+      );
+    }
+
+    for (const tx of data.goalTransactions ?? []) {
+      await db.runAsync(
+        `INSERT INTO goal_transactions (id, goal_id, delta_amount, note, date, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        tx.id, tx.goalId, tx.deltaAmount, tx.note, tx.date, tx.createdAt,
+      );
+    }
+
+    for (const i of data.ious ?? []) {
+      await db.runAsync(
+        `INSERT INTO ious
+          (id, direction, person_name, amount, paid_amount, note, date, due_date, settled, settled_on, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        i.id, i.direction, i.personName, i.amount, i.paidAmount, i.note, i.date, i.dueDate, i.settled ? 1 : 0, i.settledOn, i.createdAt, i.updatedAt,
+      );
+    }
+
+    for (const p of data.iouPayments ?? []) {
+      await db.runAsync(
+        `INSERT INTO iou_payments (id, iou_id, amount, note, date, expense_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        p.id, p.iouId, p.amount, p.note, p.date, p.expenseId, p.createdAt,
+      );
     }
 
     const fkErrors = await db.getAllAsync<Record<string, unknown>>('PRAGMA foreign_key_check');

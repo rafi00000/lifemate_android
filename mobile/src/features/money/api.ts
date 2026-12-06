@@ -59,6 +59,7 @@ export const invalidateMoney = (qc: QueryClient, month?: string) =>
     qc.invalidateQueries({ queryKey: month ? ['expenses', month] : qk.expensesAll }),
     qc.invalidateQueries({ queryKey: month ? qk.summary(month) : qk.summaryAll }),
     qc.invalidateQueries({ queryKey: qk.dashboardAll }),
+    qc.invalidateQueries({ queryKey: qk.digestAll }),
   ]);
 
 export function useCreateExpense() {
@@ -100,6 +101,7 @@ export function useSaveBudget(month: string) {
         qc.invalidateQueries({ queryKey: qk.budgetAll }),
         qc.invalidateQueries({ queryKey: qk.summaryAll }),
         qc.invalidateQueries({ queryKey: qk.dashboardAll }),
+        qc.invalidateQueries({ queryKey: qk.digestAll }),
       ]),
   });
 }

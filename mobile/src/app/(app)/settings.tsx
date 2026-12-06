@@ -219,6 +219,8 @@ export default function SettingsScreen() {
           value={formatTime(profile?.defaultReminderTime ?? '09:00')}
           onPress={() => setSheet('reminderTime')}
         />
+        <Divider inset={52} />
+        <Row icon="tag" label="Manage categories" onPress={() => router.push('/categories' as never)} />
       </Group>
 
       <Group title="Reminders">

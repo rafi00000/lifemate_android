@@ -54,7 +54,17 @@ export const EXPENSE_CATEGORIES = [
   'housing',
   'other',
 ] as const;
-export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+export type BuiltInExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+/** Built-in slug ("food", ...) or user-created custom category id ("cat_..."). */
+export type ExpenseCategory = string;
+
+export interface CustomCategory {
+  id: Id;
+  name: string;
+  icon: string;
+  color: string;
+  createdAt: string;
+}
 
 export interface Expense {
   id: Id;
@@ -63,10 +73,13 @@ export interface Expense {
   note: string;
   date: DateString;
   bill: Id | null;
+  receiptUri: string | null;
   createdAt: string;
 }
 
-export type ExpenseInput = Pick<Expense, 'amount' | 'category' | 'note' | 'date'>;
+export type ExpenseInput = Pick<Expense, 'amount' | 'category' | 'note' | 'date'> & {
+  receiptUri?: string | null;
+};
 
 export type BudgetState = 'ok' | 'warning' | 'over';
 
@@ -192,4 +205,105 @@ export interface ApiErrorBody {
 export interface Paged<T> {
   data: T[];
   nextCursor: string | null;
+}
+
+export interface Habit {
+  id: Id;
+  name: string;
+  icon: string;
+  color: string;
+  targetPerWeek: number;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HabitWithStats extends Habit {
+  completedToday: boolean;
+  currentStreak: number;
+  longestStreak: number;
+  weekCount: number;
+  /** Completed "YYYY-MM-DD" dates within the last 35 days. */
+  recentDates: DateString[];
+}
+
+export interface SavingsGoal {
+  id: Id;
+  name: string;
+  icon: string;
+  color: string;
+  targetAmount: Money;
+  savedAmount: Money;
+  targetDate: DateString | null;
+  notes: string;
+  completed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoalTransaction {
+  id: Id;
+  goalId: Id;
+  /** Positive = deposit, negative = withdrawal. */
+  deltaAmount: Money;
+  note: string;
+  date: DateString;
+  createdAt: string;
+}
+
+export type IouDirection = 'lent' | 'borrowed';
+
+export interface Iou {
+  id: Id;
+  direction: IouDirection;
+  personName: string;
+  amount: Money;
+  paidAmount: Money;
+  note: string;
+  date: DateString;
+  dueDate: DateString | null;
+  settled: boolean;
+  settledOn: DateString | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IouPayment {
+  id: Id;
+  iouId: Id;
+  amount: Money;
+  note: string;
+  date: DateString;
+  expenseId: Id | null;
+  createdAt: string;
+}
+
+export interface MonthlyDigest {
+  month: string;
+  spendingTotal: Money;
+  previousSpendingTotal: Money;
+  spendingDeltaPct: number | null;
+  tasksCompleted: number;
+  tasksTotalRelevant: number;
+  taskCompletionRate: number | null;
+  bestTaskWeekday: string | null;
+  committedUpcomingBills: Money;
+  safeDailySpend: Money | null;
+  habitCheckInsThisMonth: number;
+  habitConsistencyPct: number | null;
+  goalsTotalSaved: Money;
+  goalsTotalTarget: Money;
+  netOwedToMe: Money;
+  netIOwe: Money;
+}
+
+export interface GlobalSearchResults {
+  tasks: Task[];
+  expenses: Expense[];
+  bills: Bill[];
+  groceryLists: GroceryListSummary[];
+  notes: Note[];
+  habits: Habit[];
+  goals: SavingsGoal[];
+  ious: Iou[];
 }
